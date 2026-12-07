@@ -197,6 +197,7 @@ Deno.serve(async (request: Request) => {
     const signed = type === 'adjustment' ? quantity : (['usage','waste','transfer_out'].includes(type) ? -Math.abs(quantity) : Math.abs(quantity))
     const { data: movement, error } = await sb.from('inventory_movements').insert({ store_id: storeId, inventory_item_id: itemId, movement_type: type, quantity: signed, unit_cost: body.unit_cost ?? item.unit_cost ?? null, note: body.note ? String(body.note).slice(0, 500) : null }).select().single()
     if (error) throw error
+    await sb.from('audit_logs').insert({ store_id: storeId, user_id: user.id, action: 'inventory_movement_recorded', entity_type: 'inventory_item', entity_id: String(itemId), details: { name: item.name, movement_type: type, quantity: signed, note: body.note ? String(body.note).slice(0, 500) : null } })
     if (type === 'waste' && quantity > 0) await sb.from('inventory_waste').insert({ store_id: storeId, inventory_item_id: itemId, business_date: today(), quantity: Math.abs(quantity), reason: body.note ? String(body.note).slice(0, 500) : null, cost_amount: (body.unit_cost ?? item.unit_cost) ? Math.round(Math.abs(quantity) * Number(body.unit_cost ?? item.unit_cost)) : null, recorded_by: user.id })
     return O({ ok: true, movement })
   } catch (error) {
