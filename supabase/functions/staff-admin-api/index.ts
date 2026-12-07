@@ -97,6 +97,40 @@ Deno.serve(async (req: Request) => {
       pin = String(b.kiosk_pin || "").trim();
 
 
+    if (action === "resend_access") {
+      if (!Number.isSafeInteger(id) || id <= 0)
+        return out({ error: "スタッフを選択してください" }, 400);
+      const { data: person, error: personError } = await sb
+        .from("staff_roster")
+        .select("id,auth_user_id,staff_store_assignments(store_id,active)")
+        .eq("id", id)
+        .eq("company_id", companyId)
+        .eq("active", true)
+        .maybeSingle();
+      if (personError) throw personError;
+      if (!person?.auth_user_id) return out({ error: "ログイン連携済みのスタッフを選択してください" }, 400);
+      const assigned = (person.staff_store_assignments || []).some((x: any) => x.active && storeIds.includes(x.store_id));
+      if (!assigned) return out({ error: "勤務店舗が登録されていません" }, 400);
+      const { data: account, error: accountError } = await sb.auth.admin.getUserById(person.auth_user_id);
+      if (accountError || !account?.user?.email)
+        return out({ error: "ログイン用メールアドレスを確認できませんでした" }, 409);
+      const { error: sendError } = await sb.auth.resetPasswordForEmail(account.user.email, {
+        redirectTo: "https://machi-order.pages.dev/reset-password.html",
+      });
+      if (sendError) {
+        console.error("staff access resend failed", sendError.message);
+        return out({ error: "設定メールを送れませんでした。しばらく待って再度お試しください" }, 429);
+      }
+      await sb.from("audit_logs").insert({
+        company_id: companyId,
+        user_id: user.id,
+        action: "staff_access_email_resent",
+        entity_type: "staff_roster",
+        entity_id: String(id),
+        details: { stores: (person.staff_store_assignments || []).filter((x: any) => x.active).map((x: any) => x.store_id) },
+      });
+      return out({ ok: true, sent: true });
+    }
     if (action === "invite") {
       const email = String(b.email || "").trim().toLowerCase();
       if (!id || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254)
