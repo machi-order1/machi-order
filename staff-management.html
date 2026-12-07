@@ -303,6 +303,7 @@
           <button class="btn" id="cancel">閉じる</button
           ><button class="btn primary" id="save">保存</button>
         </div>
+        <button class="btn" id="resendAccess" style="width:100%;margin-top:10px" hidden>ログイン設定メールを再送する</button>
         <button
           class="btn"
           id="deactivate"
@@ -454,6 +455,7 @@
           $("#pinStatus").textContent = x?.kiosk_pin_set
             ? "設定済み。変更するときだけ新しい番号を入力"
             : "未設定。店舗端末で打刻するには設定が必要";
+          $("#resendAccess").hidden = !x?.active || !x?.auth_user_id;
           $("#deactivate").hidden = !x;
           $("#deactivate").textContent = x?.active
             ? "退職・名簿から外す"
@@ -462,6 +464,21 @@
           togglePay();
           $("#formMsg").textContent = "";
           $("#modal").classList.add("open");
+        }
+        async function resendAccess() {
+          const id = Number($("#staffId").value || 0);
+          if (!id || !confirm("このスタッフ本人の登録メールアドレスにログイン設定メールを再送しますか？")) return;
+          const button = $("#resendAccess");
+          button.disabled = true;
+          $("#formMsg").textContent = "";
+          try {
+            await call("POST", { action: "resend_access", staff_id: id });
+            $("#formMsg").textContent = "設定メールを再送しました。本人が届いたメールから新しいパスワードを設定してください。";
+          } catch (e) {
+            $("#formMsg").textContent = e.message;
+          } finally {
+            button.disabled = false;
+          }
         }
         function togglePay() {
           const fixed = $("#type").value === "fixed_salary";
@@ -552,6 +569,7 @@
         $("#cancel").onclick = () => $("#modal").classList.remove("open");
         $("#save").onclick = save;
         $("#deactivate").onclick = deactivate;
+        $("#resendAccess").onclick = resendAccess;
         $("#type").onchange = togglePay;
         load();
       })();
