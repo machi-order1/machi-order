@@ -99,7 +99,7 @@ Deno.serve(async (req: Request) => {
 
     if (action === "invite") {
       const email = String(b.email || "").trim().toLowerCase();
-      if (!id || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254)
+      if (!id || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254)
         return out({ error: "スタッフIDと有効なメールアドレスを確認してください" }, 400);
       const { data: person, error: personError } = await sb
         .from("staff_roster")
