@@ -72,12 +72,16 @@ Deno.serve(async (request: Request) => {
     const timezone = store?.timezone || 'Asia/Tokyo'
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
     const day = params.get('date')
+    const week = params.get('week')
     const month = params.get('month') || today.slice(0, 7)
     if (day && (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(`${day}T00:00:00Z`)) || new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) !== day)) return response({ error: '日付を確認してください' }, 400)
+    if (week && (day || params.has('month'))) return response({ error: '集計期間を確認してください' }, 400)
+    if (week && (!/^\d{4}-\d{2}-\d{2}$/.test(week) || Number.isNaN(Date.parse(`${week}T00:00:00Z`)) || new Date(`${week}T00:00:00Z`).toISOString().slice(0, 10) !== week || new Date(`${week}T00:00:00Z`).getUTCDay() !== 1)) return response({ error: '週の開始日（月曜日）を確認してください' }, 400)
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return response({ error: '月を確認してください' }, 400)
-    const start = day || `${month}-01`
+    const start = day || week || `${month}-01`
     const next = new Date(`${start}T12:00:00Z`)
     if (day) next.setUTCDate(next.getUTCDate() + 1)
+    else if (week) next.setUTCDate(next.getUTCDate() + 7)
     else next.setUTCMonth(next.getUTCMonth() + 1)
     const end = next.toISOString().slice(0, 10)
     const orders: Sale[] = []
@@ -127,7 +131,7 @@ Deno.serve(async (request: Request) => {
       uncosted_products: Math.max(0, (activeProducts || 0) - (costedProducts || 0)),
       expense_rows: (expensesResult.data || []).length, waste_rows: (wasteResult.data || []).length,
       uncosted_staff_consumption: uncostedStaff || 0,
-    }, period: day || month, month, date: day || null,
+    }, period: day || week || month, month, date: day || null, week: week || null,
     cogs, gross_profit: gross, labor_cost: labor, waste_cost: waste,
     staff_consumption_cost: staffConsumption, expenses, operating_profit: operating,
     ratios: { food: ratio(cogs), labor: ratio(labor), fl: ratio(cogs + labor), operating: ratio(operating) } })
