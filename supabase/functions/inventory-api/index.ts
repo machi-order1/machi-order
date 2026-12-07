@@ -43,7 +43,7 @@ Deno.serve(async (request: Request) => {
       const prepOutput = (prepTasks || []).map((task: any) => ({ ...task, input_name: names.get(task.input_item_id)?.name || '', input_unit: names.get(task.input_item_id)?.unit || '', output_name: names.get(task.output_item_id)?.name || '', output_unit: names.get(task.output_item_id)?.unit || '' }))
       const canManageItems = ['owner','admin','manager'].includes(membership.role)
       let recipeProducts: any[] = [], recipeComponents: any[] = []
-      if (canManageItems) {
+      {
         const { data: products, error: productsError } = await sb.from('products').select('id,name,unit_label,sort_order').eq('brand_id', (store as any).brand_id).eq('active', true).order('sort_order').order('name')
         if (productsError) throw productsError
         recipeProducts = products || []
@@ -58,7 +58,46 @@ Deno.serve(async (request: Request) => {
           recipeComponents = (components || []).map((component: any) => ({ ...component, inventory_item: componentItemMap.get(Number(component.inventory_item_id)) || null }))
         }
       }
-      return O({ store: { id: storeId, name: (store as any)?.name || '店舗' }, can_manage_items: canManageItems, items: output, lots: lotOutput, prep_history: prepOutput, reorder_suggestions: output.filter((item: any) => item.needs_reorder).map((item: any) => ({ inventory_item_id: item.id, name: item.name, current_stock: item.stock_quantity, reorder_level: item.reorder_level, par_level: item.par_level, suggested_quantity: item.suggested_purchase_quantity, unit: item.unit, purchase_location: item.purchase_location })), recipe_products: recipeProducts, recipe_components: recipeComponents })
+      // Sales projection is deliberately read-only. It starts from the current
+      // book stock (latest count plus later movements) and subtracts served
+      // quantities after that count. Missing recipes or option/customized
+      // items are surfaced as incomplete instead of presenting a false total.
+      const recipeProductIds = new Set(recipeProducts.map((product: any) => Number(product.id)))
+      const recipeByProduct = new Map<number, any[]>()
+      for (const component of recipeComponents) {
+        const id = Number(component.product_id)
+        recipeByProduct.set(id, [...(recipeByProduct.get(id) || []), component])
+      }
+      const countedAt = [...latest.values()].map((count: any) => count.counted_at).filter(Boolean).sort((a: string, b: string) => new Date(a).getTime() - new Date(b).getTime())[0]
+      let servedOrders: any[] = [], projectionDataComplete = true
+      if (countedAt) {
+        const { data: orders, error: ordersError } = await sb.from('orders').select('id,served_at,order_items(product_id,product_name_snapshot,quantity,order_item_options(id))').eq('store_id', storeId).eq('status', 'served').not('served_at', 'is', null).gte('served_at', countedAt).order('served_at').limit(10000)
+        if (ordersError) throw ordersError
+        servedOrders = orders || []
+        if (servedOrders.length >= 10000) projectionDataComplete = false
+      }
+      const projectionIssues = new Set<string>()
+      const projectedItems = output.map((item: any) => {
+        const count = latest.get(Number(item.id))
+        if (!count || item.stock_quantity == null) return { ...item, projected_stock_quantity: null, projection_status: 'no_count' }
+        let consumed = 0
+        const itemIssues = new Set<string>()
+        for (const order of servedOrders) {
+          if (new Date(order.served_at).getTime() <= new Date(count.counted_at).getTime()) continue
+          for (const sold of order.order_items || []) {
+            const productId = Number(sold.product_id)
+            const components = recipeByProduct.get(productId) || []
+            if (!recipeProductIds.has(productId) || components.length === 0) itemIssues.add(sold.product_name_snapshot || `商品ID ${productId}`)
+            if ((sold.order_item_options || []).length) itemIssues.add(`${sold.product_name_snapshot || '商品'}（追加内容の材料設定が未対応）`)
+            for (const component of components) if (Number(component.inventory_item_id) === Number(item.id)) consumed += Number(component.quantity) * Number(sold.quantity || 0)
+          }
+        }
+        for (const issue of itemIssues) projectionIssues.add(issue)
+        const ready = projectionDataComplete && itemIssues.size === 0
+        return { ...item, projected_stock_quantity: ready ? Number(item.stock_quantity) - consumed : null, projected_consumption: ready ? consumed : null, projection_status: ready ? 'ready' : 'incomplete' }
+      })
+      const projectionStatus = projectionIssues.size || !projectionDataComplete ? 'incomplete' : !countedAt ? 'no_count' : projectedItems.some((item: any) => item.projection_status === 'no_count') ? 'needs_count' : 'ready'
+      return O({ store: { id: storeId, name: (store as any)?.name || '店舗' }, can_manage_items: canManageItems, items: projectedItems, lots: lotOutput, prep_history: prepOutput, reorder_suggestions: output.filter((item: any) => item.needs_reorder).map((item: any) => ({ inventory_item_id: item.id, name: item.name, current_stock: item.stock_quantity, reorder_level: item.reorder_level, par_level: item.par_level, suggested_quantity: item.suggested_purchase_quantity, unit: item.unit, purchase_location: item.purchase_location })), recipe_products: canManageItems ? recipeProducts : [], recipe_components: canManageItems ? recipeComponents : [], sales_projection: { status: projectionStatus, orders_since_count: servedOrders.length, missing_recipe_products: [...projectionIssues], data_limit_reached: !projectionDataComplete } })
     }
     if (request.method !== 'POST') return O({ error: 'Method not allowed' }, 405)
     const body = await request.json().catch(() => ({}))
