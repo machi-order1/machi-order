@@ -72,14 +72,25 @@ Deno.serve(async (request: Request) => {
     const timezone = store?.timezone || 'Asia/Tokyo'
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
     const day = params.get('date')
+    const week = params.get('week')
     const month = params.get('month') || today.slice(0, 7)
-    if (day && (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(`${day}T00:00:00Z`)) || new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) !== day)) return response({ error: '日付を確認してください' }, 400)
-    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return response({ error: '月を確認してください' }, 400)
-    const start = day || `${month}-01`
-    const next = new Date(`${start}T12:00:00Z`)
+    const validDate = (value: string | null) => !value || (/^\\d{4}-\\d{2}-\\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + 'T00:00:00Z')) && new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) === value)
+    if (!validDate(day) || !validDate(week) || (day && week)) return response({ error: '日付を確認してください' }, 400)
+    if (!/^\\d{4}-(0[1-9]|1[0-2])$/.test(month)) return response({ error: '月を確認してください' }, 400)
+    let start = day || week || (month + '-01')
+    if (week) {
+      const weekDate = new Date(week + 'T12:00:00Z')
+      weekDate.setUTCDate(weekDate.getUTCDate() - (weekDate.getUTCDay() + 6) % 7)
+      start = weekDate.toISOString().slice(0, 10)
+    }
+    const next = new Date(start + 'T12:00:00Z')
     if (day) next.setUTCDate(next.getUTCDate() + 1)
+    else if (week) next.setUTCDate(next.getUTCDate() + 7)
     else next.setUTCMonth(next.getUTCMonth() + 1)
     const end = next.toISOString().slice(0, 10)
+    const periodEndDate = new Date(next)
+    periodEndDate.setUTCDate(periodEndDate.getUTCDate() - 1)
+    const period = day || (week ? start + '〜' + periodEndDate.toISOString().slice(0, 10) : month)
     const orders: Sale[] = []
     // The API has a per-request row limit; read every page to avoid a partial month.
     for (let offset = 0; ; offset += 1000) {
@@ -127,7 +138,7 @@ Deno.serve(async (request: Request) => {
       uncosted_products: Math.max(0, (activeProducts || 0) - (costedProducts || 0)),
       expense_rows: (expensesResult.data || []).length, waste_rows: (wasteResult.data || []).length,
       uncosted_staff_consumption: uncostedStaff || 0,
-    }, period: day || month, month, date: day || null,
+    }, period, month: start.slice(0, 7), date: day || null, week_start: week ? start : null,
     cogs, gross_profit: gross, labor_cost: labor, waste_cost: waste,
     staff_consumption_cost: staffConsumption, expenses, operating_profit: operating,
     ratios: { food: ratio(cogs), labor: ratio(labor), fl: ratio(cogs + labor), operating: ratio(operating) } })
