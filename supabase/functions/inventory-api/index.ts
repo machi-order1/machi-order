@@ -41,10 +41,50 @@ Deno.serve(async (request: Request) => {
       const names = new Map((items || []).map((item: any) => [item.id, { name: item.name, unit: item.unit, item_type: item.item_type }]))
       const lotOutput = (lots || []).map((lot: any) => ({ ...lot, ...(names.get(lot.inventory_item_id) || {}) }))
       const prepOutput = (prepTasks || []).map((task: any) => ({ ...task, input_name: names.get(task.input_item_id)?.name || '', input_unit: names.get(task.input_item_id)?.unit || '', output_name: names.get(task.output_item_id)?.name || '', output_unit: names.get(task.output_item_id)?.unit || '' }))
-      return O({ store: { id: storeId, name: (store as any)?.name || '店舗' }, can_manage_items: ['owner','admin','manager'].includes(membership.role), items: output, lots: lotOutput, prep_history: prepOutput, reorder_suggestions: output.filter((item: any) => item.needs_reorder).map((item: any) => ({ inventory_item_id: item.id, name: item.name, current_stock: item.stock_quantity, reorder_level: item.reorder_level, par_level: item.par_level, suggested_quantity: item.suggested_purchase_quantity, unit: item.unit, purchase_location: item.purchase_location })) })
+      const canManageItems = ['owner','admin','manager'].includes(membership.role)
+      let recipeProducts: any[] = [], recipeComponents: any[] = []
+      if (canManageItems) {
+        const { data: products, error: productsError } = await sb.from('products').select('id,name,unit_label,sort_order').eq('brand_id', (store as any).brand_id).eq('active', true).order('sort_order').order('name')
+        if (productsError) throw productsError
+        recipeProducts = products || []
+        const productIds = recipeProducts.map((product: any) => product.id)
+        if (productIds.length) {
+          const { data: components, error: componentError } = await sb.from('product_recipe_components').select('id,product_id,inventory_item_id,quantity,unit,note').in('product_id', productIds)
+          if (componentError) throw componentError
+          const componentItemIds = [...new Set((components || []).map((component: any) => component.inventory_item_id))]
+          const { data: componentItems, error: componentItemsError } = componentItemIds.length ? await sb.from('inventory_items').select('id,name,unit,active').eq('company_id', companyId).in('id', componentItemIds) : { data: [], error: null }
+          if (componentItemsError) throw componentItemsError
+          const componentItemMap = new Map((componentItems || []).map((item: any) => [Number(item.id), item]))
+          recipeComponents = (components || []).map((component: any) => ({ ...component, inventory_item: componentItemMap.get(Number(component.inventory_item_id)) || null }))
+        }
+      }
+      return O({ store: { id: storeId, name: (store as any)?.name || '店舗' }, can_manage_items: canManageItems, items: output, lots: lotOutput, prep_history: prepOutput, reorder_suggestions: output.filter((item: any) => item.needs_reorder).map((item: any) => ({ inventory_item_id: item.id, name: item.name, current_stock: item.stock_quantity, reorder_level: item.reorder_level, par_level: item.par_level, suggested_quantity: item.suggested_purchase_quantity, unit: item.unit, purchase_location: item.purchase_location })), recipe_products: recipeProducts, recipe_components: recipeComponents })
     }
     if (request.method !== 'POST') return O({ error: 'Method not allowed' }, 405)
     const body = await request.json().catch(() => ({}))
+    if (body.action === 'save_product_recipe') {
+      if (!['owner','admin','manager'].includes(membership.role)) return O({ error: '商品レシピの設定は店長権限が必要です' }, 403)
+      const productId = Number(body.product_id), components = Array.isArray(body.components) ? body.components : null
+      if (!Number.isInteger(productId) || productId < 1 || !components || components.length > 40) return O({ error: '商品または食材の入力内容を確認してください' }, 400)
+      const { data: product, error: productError } = await sb.from('products').select('id,name').eq('id', productId).eq('brand_id', (store as any).brand_id).eq('active', true).maybeSingle()
+      if (productError) throw productError
+      if (!product) return O({ error: 'この店舗の商品が見つかりません' }, 404)
+      const normalized = components.map((component: any) => ({ inventory_item_id: Number(component.inventory_item_id), quantity: Number(component.quantity), unit: String(component.unit || '').trim().slice(0, 20), note: component.note ? String(component.note).trim().slice(0, 160) : null }))
+      if (normalized.some((component: any) => !Number.isInteger(component.inventory_item_id) || component.inventory_item_id < 1 || !Number.isFinite(component.quantity) || component.quantity <= 0 || !component.unit)) return O({ error: '食材ごとの使用量と単位を正しく入力してください' }, 400)
+      const itemIds = normalized.map((component: any) => component.inventory_item_id)
+      if (new Set(itemIds).size !== itemIds.length) return O({ error: '同じ食材を重複して登録できません' }, 400)
+      if (itemIds.length) {
+        const { data: validItems, error: itemsError } = await sb.from('inventory_items').select('id,unit').eq('company_id', companyId).eq('active', true).in('id', itemIds)
+        if (itemsError) throw itemsError
+        if ((validItems || []).length !== itemIds.length) return O({ error: '停止中または別事業の在庫品目が含まれています' }, 400)
+        const unitMap = new Map((validItems || []).map((item: any) => [Number(item.id), String(item.unit || '').trim()]))
+        if (normalized.some((component: any) => component.unit !== unitMap.get(component.inventory_item_id))) return O({ error: '食材の使用単位は在庫品目の単位に合わせてください' }, 400)
+      }
+      const { data, error } = await sb.rpc('replace_product_recipe', { p_product_id: productId, p_components: normalized })
+      if (error) throw error
+      await sb.from('audit_logs').insert({ store_id: storeId, user_id: user.id, action: 'product_recipe_saved', entity_type: 'product', entity_id: String(productId), details: { product_name: product.name, component_count: normalized.length } })
+      return O({ ok: true, product_id: productId, component_count: normalized.length, recipe: data })
+    }
     if (body.action === 'prep_complete') {
       const inputItemId = Number(body.input_item_id), outputItemId = Number(body.output_item_id), inputQuantity = Number(body.input_quantity), outputQuantity = Number(body.output_quantity)
       if (![inputItemId, outputItemId].every((value) => Number.isInteger(value) && value > 0) || ![inputQuantity, outputQuantity].every((value) => Number.isFinite(value) && value > 0)) return O({ error: '仕込み品目と数量を確認してください' }, 400)
