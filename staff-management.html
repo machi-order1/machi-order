@@ -484,6 +484,8 @@
               $("#formMsg").textContent = "スタッフ用メールアドレスを入力してください";
               return;
             }
+            const storeNames = assignments.map((x) => data.stores.find((s) => s.id === x.store_id)?.name || "").filter(Boolean).join("・");
+            if (email && !confirm(`${email} にスタッフログイン招待を送ります。所属店舗：${storeNames}`)) return;
             const result = await call("POST", {
               action: id ? "update" : "create",
               staff_id: id || undefined,
