@@ -96,6 +96,59 @@ Deno.serve(async (req: Request) => {
     const assignments = Array.isArray(b.assignments) ? b.assignments : [],
       pin = String(b.kiosk_pin || "").trim();
 
+
+    if (action === "invite") {
+      const email = String(b.email || "").trim().toLowerCase();
+      if (!id || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254)
+        return out({ error: "スタッフIDと有効なメールアドレスを確認してください" }, 400);
+      const { data: person, error: personError } = await sb
+        .from("staff_roster")
+        .select("id,display_name,auth_user_id,staff_store_assignments(store_id,role,active)")
+        .eq("id", id)
+        .eq("company_id", companyId)
+        .eq("active", true)
+        .maybeSingle();
+      if (personError) throw personError;
+      if (!person) return out({ error: "スタッフが見つかりません" }, 404);
+      if (person.auth_user_id) return out({ error: "このスタッフは既にログイン連携済みです" }, 409);
+      const assigned = (person.staff_store_assignments || []).filter((x: any) => x.active && storeIds.includes(x.store_id));
+      if (!assigned.length) return out({ error: "勤務店舗を先に登録してください" }, 400);
+      const { data: invited, error: inviteError } = await sb.auth.admin.inviteUserByEmail(email, {
+        redirectTo: "https://machi-order.pages.dev/reset-password.html",
+        data: { display_name: person.display_name },
+      });
+      if (inviteError) {
+        console.error("staff invite failed", inviteError.message);
+        return out({ error: "招待メールを送れませんでした。メールアドレスが既存アカウントでないか、招待設定を確認してください" }, 409);
+      }
+      const memberships = assigned.map((x: any) => ({
+        user_id: invited.user.id,
+        store_id: x.store_id,
+        role: ["manager", "owner"].includes(x.role) ? x.role : "staff",
+        active: true,
+      }));
+      const { error: membershipError } = await sb
+        .from("store_memberships")
+        .upsert(memberships, { onConflict: "user_id,store_id" });
+      if (membershipError) throw membershipError;
+      const { data: linked, error: linkError } = await sb
+        .from("staff_roster")
+        .update({ auth_user_id: invited.user.id, updated_at: new Date().toISOString() })
+        .eq("id", id)
+        .eq("company_id", companyId)
+        .select("id,display_name,auth_user_id")
+        .single();
+      if (linkError) throw linkError;
+      await sb.from("audit_logs").insert({
+        company_id: companyId,
+        user_id: user.id,
+        action: "staff_invite_sent",
+        entity_type: "staff_roster",
+        entity_id: String(id),
+        details: { display_name: person.display_name, stores: assigned.map((x: any) => x.store_id) },
+      });
+      return out({ ok: true, staff: linked, invite_sent: true });
+    }
     if (["create", "update"].includes(action)) {
       if (!name || name.length > 80 || wage < 0 || salary < 0)
         return out({ error: "氏名・給与を確認してください" }, 400);

@@ -254,6 +254,11 @@
         <div class="field">
           <label>氏名</label><input id="name" maxlength="80" />
         </div>
+        <div class="field" id="emailBox">
+          <label>スタッフ用メールアドレス（ログイン招待）</label>
+          <input id="email" type="email" maxlength="254" autocomplete="email" placeholder="staff@example.com" />
+          <div class="muted" id="emailHelp">登録すると本人に招待メールを送り、本人がパスワードを設定します。</div>
+        </div>
         <div class="field">
           <label>給与区分</label
           ><select id="type">
@@ -435,8 +440,13 @@
           $("#staffId").value = x?.id || "";
           $("#title").textContent = x ? "スタッフ編集" : "スタッフ追加";
           $("#name").value = x?.display_name || "";
+          $("#email").value = "";
+          $("#email").disabled = !!x?.auth_user_id;
+          $("#emailHelp").textContent = x?.auth_user_id
+            ? "ログイン連携済みです。スタッフ本人が招待メールからパスワードを設定します。"
+            : "登録すると本人に招待メールを送り、本人がパスワードを設定します。";
           $("#type").value = x?.employment_type || "part_time";
-          $("#wage").value = x?.hourly_wage ?? "";
+          $("#wage").value = x?.hourly_wage ?? 1150;
           $("#salary").value = x?.monthly_salary ?? "";
           $("#nationality").value = x?.nationality || "";
           $("#note").value = x?.note || "";
@@ -469,19 +479,36 @@
             id = Number($("#staffId").value || 0);
           try {
             $("#save").disabled = true;
-            await call("POST", {
+            const email = $("#email").value.trim().toLowerCase();
+            if ((!id || !data.staff.find((x) => x.id === id)?.auth_user_id) && !email) {
+              $("#formMsg").textContent = "スタッフ用メールアドレスを入力してください";
+              return;
+            }
+            const storeNames = assignments.map((x) => data.stores.find((s) => s.id === x.store_id)?.name || "").filter(Boolean).join("・");
+            if (email && !confirm(`${email} にスタッフログイン招待を送ります。所属店舗：${storeNames}`)) return;
+            const result = await call("POST", {
               action: id ? "update" : "create",
               staff_id: id || undefined,
               display_name: $("#name").value,
               employment_type: $("#type").value,
-              hourly_wage: Number($("#wage").value),
+              hourly_wage: Number($("#wage").value || 1150),
               monthly_salary: Number($("#salary").value),
               nationality: $("#nationality").value,
               note: $("#note").value,
               kiosk_pin: $("#kioskPin").value,
               assignments,
             });
+            if (email && !result.staff?.auth_user_id) {
+              try {
+                await call("POST", { action: "invite", staff_id: result.staff.id, email });
+              } catch (inviteError) {
+                $("#formMsg").textContent = "名簿は保存しましたが、招待メールを送れませんでした：" + inviteError.message + "。店舗責任者に確認してください。";
+                await load();
+                return;
+              }
+            }
             $("#modal").classList.remove("open");
+            $("#msg").textContent = email ? "名簿を保存し、ログイン招待メールを送信しました。" : "名簿を保存しました。";
             await load();
           } catch (e) {
             $("#formMsg").textContent = e.message;
