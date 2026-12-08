@@ -22,19 +22,30 @@ Deno.serve(async (req: Request) => {
     if (!membership) return json({ error: 'この店舗を操作する権限がありません' }, 403)
 
     if (req.method === 'GET') {
-      const { data, error } = await sb.from('orders')
+      // Show only the current Japanese business day in the working queue.
+      // Older unresolved orders remain available for review without deleting evidence.
+      const japanNow = new Date(Date.now() + 9 * 60 * 60_000)
+      const today = japanNow.toISOString().slice(0, 10)
+      const start = new Date(`${today}T00:00:00+09:00`).toISOString()
+      const history = url.searchParams.get('scope') === 'history'
+      let query = sb.from('orders')
         .select('id,status,total,ordered_at,customer_note,entry_channel,order_channel_code,external_order_ref,dining_tables(name,table_number,seat_code,seat_type),takeout_order_details(customer_name,phone,pickup_at,pickup_status),order_items(id,product_name_snapshot,quantity,unit_price,customer_note,order_item_options(option_name_snapshot,price_delta))')
-        .eq('store_id', storeId).in('status', ['new', 'cooking']).order('ordered_at', { ascending: true })
+        .eq('store_id', storeId).in('status', ['new', 'cooking'])
+      query = history ? query.lt('ordered_at', start) : query.gte('ordered_at', start)
+      const { data, error } = await query.order('ordered_at', { ascending: !history }).limit(100)
       if (error) throw error
-      return json({ role: membership.role, orders: data || [] })
+      return json({ role: membership.role, orders: data || [], scope: history ? 'history' : 'today', business_date: today })
     }
 
     if (req.method === 'PATCH') {
       if (!['owner', 'admin', 'manager', 'kitchen', 'staff'].includes(membership.role)) return json({ error: '注文状態を変更する権限がありません' }, 403)
       const body = await req.json().catch(() => ({})), orderId = Number(body.order_id), next = String(body.status || ''), undo = body.undo === true
       if (!orderId || !['cooking', 'served'].includes(next)) return json({ error: '注文番号または状態が正しくありません' }, 400)
-      const { data: order } = await sb.from('orders').select('status,served_at').eq('id', orderId).eq('store_id', storeId).maybeSingle()
+      const { data: order } = await sb.from('orders').select('status,served_at,ordered_at').eq('id', orderId).eq('store_id', storeId).maybeSingle()
       if (!order) return json({ error: '注文が見つかりません' }, 404)
+      const today = new Date(Date.now() + 9 * 60 * 60_000).toISOString().slice(0, 10)
+      if (new Date(order.ordered_at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' }) !== today)
+        return json({ error: '過去の注文は厨房画面から更新できません。会計・履歴を確認してください' }, 409)
       const servedAt = order.served_at ? new Date(order.served_at).getTime() : 0
       const forward = (order.status === 'new' && next === 'cooking') || (order.status === 'cooking' && next === 'served')
       const undoServed = undo && order.status === 'served' && next === 'cooking' && servedAt > Date.now() - 5 * 60_000
