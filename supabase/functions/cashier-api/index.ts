@@ -26,13 +26,13 @@ Deno.serve(async (req: Request) => {
 
     if (req.method === 'GET') {
       const mode = url.searchParams.get('mode') === 'history' ? 'history' : 'pending'
+      const todayJst = new Date(Date.now() + 9 * 60 * 60_000).toISOString().slice(0, 10)
+      const startUtc = new Date(`${todayJst}T00:00:00+09:00`).toISOString()
       let query = sb.from('orders').select(orderSelect).eq('store_id', storeId).neq('status', 'cancelled')
       if (mode === 'history') {
-        const todayJst = new Date(Date.now() + 9 * 60 * 60_000).toISOString().slice(0, 10)
-        const startUtc = new Date(`${todayJst}T00:00:00+09:00`).toISOString()
         query = query.eq('payment_status', 'paid').gte('paid_at', startUtc).order('paid_at', { ascending: false }).limit(100)
       } else {
-        query = query.neq('payment_status', 'paid').order('ordered_at', { ascending: true })
+        query = query.neq('payment_status', 'paid').gte('ordered_at', startUtc).order('ordered_at', { ascending: true })
       }
       const { data, error } = await query
       if (error) throw error

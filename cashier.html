@@ -17,7 +17,7 @@
 <body>
   <header class="top">
     <div class="head"><div><div class="brand">MACHI ORDER · CASHIER</div><h1>会計</h1><div id="status" class="sub">未会計を確認しています</div></div><button id="logout-button" class="logout">ログアウト</button></div>
-    <div class="tabs"><button class="tab on" data-mode="pending">未会計</button><button class="tab" data-mode="history">本日会計済み</button></div>
+    <div class="tabs"><button class="tab on" data-mode="pending">本日の未会計</button><button class="tab" data-mode="history">本日会計済み</button></div>
   </header>
   <div id="toast" class="toast" role="status" aria-live="polite"><div class="toastrow"><span id="toast-message"></span><button id="toast-action" type="button" hidden>取り消す</button></div></div>
   <main class="wrap">
@@ -67,8 +67,8 @@
       historyTools.classList.toggle('show',currentMode==='history');
       const list=currentMode==='history'?visibleHistory():orders;
       const total=list.reduce((sum,order)=>sum+Number(order.total||0),0);
-      statusNode.textContent=currentMode==='history'?`本日の会計済み ${list.length}件・${yen(total)} ／ 未提供 ${list.filter(o=>o.status!=='served').length}件`:`未会計 ${orders.length}件・${yen(total)} ／ 提供済み ${orders.filter(o=>o.status==='served').length}件`;
-      if(!list.length){app.innerHTML=currentMode==='history'?'<div class="empty"><b>該当する会計履歴がありません</b>席名・注文番号・レシート番号で検索できます</div>':'<div class="empty"><b>未会計はありません</b>会計待ちの注文がここに表示されます</div>';return}
+      statusNode.textContent=currentMode==='history'?`本日の会計済み ${list.length}件・${yen(total)} ／ 未提供 ${list.filter(o=>o.status!=='served').length}件`:`本日の未会計 ${orders.length}件・${yen(total)} ／ 提供済み ${orders.filter(o=>o.status==='served').length}件`;
+      if(!list.length){app.innerHTML=currentMode==='history'?'<div class="empty"><b>該当する会計履歴がありません</b>席名・注文番号・レシート番号で検索できます</div>':'<div class="empty"><b>本日の未会計はありません</b>会計待ちの注文がここに表示されます</div>';return}
       app.innerHTML=list.map(o=>`<section class="card"><div class="meta"><div><div class="seat">${esc(displaySeat(o))}</div><div class="orderid">注文 #${o.id}${o.receipt_number?' · '+esc(o.receipt_number):''}</div><div class="order-source ${sourceClass(o)}">${sourceLabel(o)}</div><div class="paidmeta">${esc(fulfillmentLabel(o))} · ${currentMode==='history'?'会計済み':'未会計'}</div>${currentMode==='history'?`<div class="paidmeta">${paidTime(o.paid_at)} · ${paymentLabel(o.payment_method)}</div>`:''}</div><div class="total">${yen(o.total)}</div></div>${takeoutMeta(o)}<div class="items">${(o.order_items||[]).map(i=>`<div class="item"><div class="iname">${esc(i.product_name_snapshot)} ×${Number(i.quantity||0)}</div>${(i.order_item_options||[]).length?`<div class="opts">${i.order_item_options.map(z=>esc(z.option_name_snapshot)).join('・')}</div>`:''}</div>`).join('')}</div>${currentMode==='history'?(withinUndo(o)?`<div class="history-actions"><button class="undo-pay" data-undo="${o.id}" ${busy.has(o.id)?'disabled':''}>${busy.has(o.id)?'処理中…':'会計完了を取り消す'}</button></div>`:''):`<div class="pay"><button class="cash" data-id="${o.id}" data-method="cash" ${busy.has(o.id)?'disabled':''}>${busy.has(o.id)?'処理中…':'現金を受け取りました'}<small>会計完了</small></button><button class="pp" data-id="${o.id}" data-method="paypay" ${busy.has(o.id)?'disabled':''}>${busy.has(o.id)?'処理中…':'PayPay入金確認済み'}<small>会計完了</small></button></div>`}</section>`).join('');
       document.querySelectorAll('.pay button').forEach(button=>button.addEventListener('click',()=>pay(Number(button.dataset.id),button.dataset.method)));
       document.querySelectorAll('[data-undo]').forEach(button=>button.addEventListener('click',()=>undoPayment(Number(button.dataset.undo))));
