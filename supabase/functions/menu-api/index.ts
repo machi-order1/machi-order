@@ -30,7 +30,7 @@ Deno.serve(async (req: Request) => {
         sb.from('categories').select('id,name,parent_id,sort_order').eq('brand_id', store.brand_id).order('sort_order'),
         sb.from('products').select('id,name,description,base_price,category_id,unit_label,sort_order,image_url').eq('brand_id', store.brand_id).eq('active', true).eq('customer_visible', true).order('sort_order'),
         sb.from('store_settings').select('ordering_enabled').eq('store_id', store.id).maybeSingle(),
-        sb.from('business_periods').select('id,name,start_time,end_time,sort_order').eq('store_id', store.id).order('sort_order'),
+        sb.from('business_periods').select('id,name,start_time,end_time,sort_order').eq('store_id', store.id).eq('active', true).order('sort_order'),
       ])
       if (categoryResult.error || productResult.error || settingsResult.error || periodResult.error) throw categoryResult.error || productResult.error || settingsResult.error || periodResult.error
       const categories = categoryResult.data || [], products = productResult.data || [], periods = periodResult.data || []
