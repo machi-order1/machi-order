@@ -9,7 +9,7 @@ const faceScript = fs.readFileSync(new URL('../attendance-face.js',import.meta.u
 const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms));
 async function until(check) {for(let i=0;i<300;i++){if(check())return;await sleep(10);}throw Error('UI did not reach expected state');}
 async function fixture(mode='match') {
-  const dom=new JSDOM(html,{url:'https://kiosk.test/attendance-kiosk.html',runScripts:'outside-only'});
+  const dom=new JSDOM(html,{url:'https://kiosk.test/attendance-kiosk.html' + (mode==='refresh-failed'?'':'?mode=trial'),runScripts:'outside-only'});
   const w=dom.window,$=id=>w.document.getElementById(id),calls=[];let stops=0,statuses=0;
   w.localStorage.machi_kiosk_token='test-device';w.AbortController=AbortController;
   // Time-bound failure paths run quickly without altering production timing.
@@ -23,13 +23,14 @@ async function fixture(mode='match') {
     const b=options.body?JSON.parse(options.body):{};calls.push(b);
     const reply=(body,status=200)=>({ok:status<400,status,json:async()=>body});
     if(options.method==='GET')return reply({device_name:'テスト端末',staff:[{id:1,display_name:'試験スタッフ'}]});
+    if (mode==='immediate-pin' && b.action==='face_begin') await sleep(80);
     if(b.action==='face_begin')return reply({attempt_id:'attempt',started_at:new Date().toISOString()});
     if(b.action==='face_identify')return reply({ok:true,person:['no-match','manual','refresh-failed'].includes(mode)?null:{id:1,display_name:'試験スタッフ'}});
-    if(b.action==='status'){
+    if(['status','trial_status'].includes(b.action)){
       statuses++;if(mode==='refresh-failed'&&statuses>1)return reply({error:'現在状態取得エラー'},503);
       return reply({person:{id:1,display_name:'試験スタッフ'},current:{working:false,on_break:false},shifts:[]});
     }
-    if(b.action==='clock_in')return reply({ok:true,shift:{clock_in:'2026-10-02T02:00:00Z'}});
+    if(['clock_in','trial_clock_in'].includes(b.action))return reply({ok:true,trial:b.trial,shift:{clock_in:'2026-10-02T02:00:00Z'}});
     return reply({ok:true});
   };
   w.eval(faceScript);w.eval(inline);
@@ -41,12 +42,12 @@ for (const mode of ['match','no-match','slow','denied']) {
   try {
     if(mode==='match') {
       await until(()=>!f.$('actions').classList.contains('hide'));
-      assert.equal(f.calls.some(x=>x.action==='clock_in'),false,'Face recognition alone must never punch');
-      assert.equal(f.calls.find(x=>x.action==='status').attempt_id,'attempt');
-      assert.equal('pin' in f.calls.find(x=>x.action==='status'),false);
+      assert.equal(f.calls.some(x=>x.action==='trial_clock_in'),false,'Face recognition alone must never punch');
+      assert.equal(f.calls.find(x=>x.action==='trial_status').attempt_id,'attempt');
+      assert.equal('pin' in f.calls.find(x=>x.action==='trial_status'),false);
       f.$('clock-in').click();
-      await until(()=>f.$('state').textContent==='打刻完了');
-      const punch=f.calls.find(x=>x.action==='clock_in');
+      await until(()=>f.$('state').textContent==='試験打刻完了');
+      const punch=f.calls.find(x=>x.action==='trial_clock_in');
       assert.equal(punch.attempt_id,'attempt');assert.equal('pin' in punch,false);
       f.$('lock').click();
       f.w.document.querySelector('.person').click();f.$('pin').value='1234';f.$('open').click();
@@ -57,7 +58,7 @@ for (const mode of ['match','no-match','slow','denied']) {
       const b=f.calls.find(x=>x.action==='face_enroll');assert.equal(b.descriptors.length,3);assert.equal('photo' in b,false);
     } else {
       await until(()=>f.$('face-message').textContent.includes(mode==='no-match'?'下から':'確認できなくても'));
-      assert.equal(f.calls.some(x=>x.action==='clock_in'),false);
+      assert.equal(f.calls.some(x=>x.action==='trial_clock_in'),false);
       f.w.document.querySelector('.person').click();
       f.$('pin').value='1234';f.$('open').click();
       await until(()=>!f.$('actions').classList.contains('hide'));
@@ -67,7 +68,7 @@ for (const mode of ['match','no-match','slow','denied']) {
 }
 const f=await fixture('refresh-failed');
 try {
-  await until(()=>f.$('face-message').textContent.includes('下から'));
+  assert.equal(f.calls.some(x=>x.action==='face_begin'),false);
   f.w.document.querySelector('.person').click();f.$('pin').value='1234';f.$('open').click();
   await until(()=>!f.$('actions').classList.contains('hide'));
   f.$('clock-in').click();f.$('clock-in').click();
@@ -76,3 +77,20 @@ try {
   assert.equal(f.calls.filter(x=>x.action==='clock_in').length,1,'Duplicate click blocked');
 }finally{f.dom.window.close();}
 console.log('PASS: camera auto-start, face name + explicit punch, consent + three descriptors, no-match/timeout/camera denial preserve PIN, camera released, saved punch remains success after refresh failure, double-click blocked.');
+
+const switched=await fixture('immediate-pin');
+try {
+  switched.w.document.querySelector('.person').click();
+  switched.$('pin').value='1234'; switched.$('open').click();
+  await until(()=>!switched.$('actions').classList.contains('hide'));
+  switched.$('clock-in').click();
+  await until(()=>switched.$('state').textContent==='試験打刻完了');
+  for(const op of ['trial_status','trial_clock_in']){
+    const request=switched.calls.find(x=>x.action===op);
+    assert.equal(request.attempt_id,'attempt');
+    assert.equal(request.trial,true);
+  }
+  switched.$('lock').click();
+  assert.equal(switched.calls.filter(x=>x.action==='face_begin').length,1);
+} finally {switched.dom.window.close();}
+console.log('PASS: early PIN fallback preserves a pending server timestamp; practice PIN and face punches are isolated; returning to idle does not start the next worker’s clock.');

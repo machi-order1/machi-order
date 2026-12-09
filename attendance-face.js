@@ -1,7 +1,7 @@
 /* Face-assisted attendance on a registered store device. */
 (() => {
   const MODEL = 'face-api-0.22.2-recognition-v1';
-  let api, identify, credentials, stream, generation = 0, attempt = null, loading;
+  let api, identify, credentials, onStart, stream, generation = 0, attempt = null, pendingStart = null, firstStart = null, visit = 0, loading;
   const el = id => document.getElementById(id);
   const say = text => { el('face-message').textContent = text; };
   function stop() {
@@ -71,14 +71,22 @@
     });
   }
   async function start() {
-    stop(); attempt = null;
-    const g = generation;
+    stop();
+    const g = generation, currentVisit = visit;
+    onStart?.();
     el('face-start').disabled = true;
     say('準備しています。待たずに下の名前・PINでも打刻できます。');
     try {
-      const begun = await api('POST', { action: 'face_begin' });
+      // Keep the first timestamp if this person chooses PIN while the response is in flight.
+      if (!pendingStart || attempt) {
+        pendingStart = api('POST', { action: 'face_begin' }).then(begun => {
+          if (visit === currentVisit) attempt = begun.attempt_id;
+          return begun;
+        });
+      }
+      if (!firstStart) firstStart = pendingStart.catch(() => null);
+      await pendingStart;
       if (g !== generation) return;
-      attempt = begun.attempt_id;
       await deadline(models(), 12000, 'model_unavailable');
       if (g !== generation) return;
       await camera(g);
@@ -94,6 +102,7 @@
       } else say('名前を確認できませんでした。下から選んでPINで打刻してください。');
     } catch (error) {
       if (g !== generation) return;
+      if (!attempt) pendingStart = null;
       await fallback(['timeout','multiple_faces','model_unavailable'].includes(error.message) ? error.message : 'camera_unavailable');
     }
   }
@@ -130,7 +139,7 @@
   }
   window.MachiFace = {
     init(options) {
-      ({ api, identify, credentials } = options);
+      ({ api, identify, credentials, onStart } = options);
       el('face-start').onclick = start;
       el('face-cancel').onclick = () => fallback();
       el('face-enroll').onclick = enroll;
@@ -143,9 +152,12 @@
       document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
       window.addEventListener('pagehide', stop);
     },
-    reset() { stop(); attempt = null; el('face-consent').checked = false; },
+    reset() { visit++; stop(); attempt = null; pendingStart = null; firstStart = null; el('face-consent').checked = false; },
     choose() { stop(); },
     start,
+    async firstAttempt() {
+      return (await firstStart)?.attempt_id || attempt;
+    },
     attemptId() { return attempt; },
   };
 })();

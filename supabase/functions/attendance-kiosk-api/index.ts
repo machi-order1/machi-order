@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.95.0";
 import { managerRequests, staffRequests } from "./requests.ts";
 import { faceAction } from "./faces.ts";
+import { trialAttendance } from "./trial.ts";
 import { effectiveClockIn } from "./clock-in-time.js";
 
 const H = {
@@ -151,13 +152,28 @@ Deno.serve(async (req: Request) => {
       });
     }
     if (req.method !== "POST") return out({ error: "未対応の操作です" }, 405);
-    const b = await req.json(),
-      action = String(b.action || "");
-    if (action === "face_attempts") {
+    const b = await req.json();
+    const requestedAction = String(b.action || "");
+    const trialPunch = ["trial_status", "trial_clock_in", "trial_break_start", "trial_break_end", "trial_clock_out"].includes(requestedAction);
+    if (b.trial === true && !trialPunch) return out({ error: "試験打刻の画面を開き直してください" }, 409);
+    const action = trialPunch ? requestedAction.slice(6) : requestedAction;
+    if (action === "trial_history" || action === "face_attempts") {
       if (!manager) return out({ error: "店長ログインが必要です" }, 401);
+      const {data: memberships, error: membershipError} = await sb.from("store_memberships")
+        .select("store_id").eq("user_id", manager.user.id).eq("active", true).in("role", ["owner","admin","manager"]);
+      if (membershipError) throw membershipError;
+      const allowedIds = (memberships || []).map((m: any) => m.store_id);
+      if (action === "trial_history") {
+        const {data, error} = await sb.from("attendance_trial_punches")
+          .select("action,method,started_at,effective_at,recorded_at,needs_review,staff_roster(display_name),stores(name)")
+          .in("store_id", allowedIds).order("recorded_at", {ascending:false}).limit(100);
+        if (error) throw error;
+        return out({ punches: data || [] });
+      }
+
       const { data, error } = await sb.from("attendance_face_attempts")
         .select("id,store_id,started_at,finished_at,outcome,reason,matched_staff_id,verified_staff_id,verified_at")
-        .in("store_id", companyStoreIds).order("started_at", { ascending: false }).limit(100);
+        .in("store_id", allowedIds).order("started_at", { ascending: false }).limit(100);
       if (error) throw error;
       const ids = [...new Set((data || []).flatMap((x: any) => [x.matched_staff_id, x.verified_staff_id]).filter(Boolean))];
       const { data: people, error: pe } = ids.length ? await sb.from("staff_roster")
@@ -253,36 +269,17 @@ Deno.serve(async (req: Request) => {
       pin = String(b.pin || ""),
       faceMode = !!b.attempt_id && !pin &&
         ["status", "clock_in", "break_start", "break_end", "clock_out"].includes(action);
-    let verifiedFaceStart: string | null = null;
-    let verifiedFaceAttemptId: string | null = null;
+    if (faceMode && !trialPunch)
+      return out({ error: "顔打刻の試験画面を開き直してください。本番打刻は名前と暗証番号で行えます" }, 409);
     if (faceMode) {
-      const attemptId = String(b.attempt_id);
-      const { data: match, error: me } = await sb.from("attendance_face_attempts")
-        .select("id,matched_staff_id,started_at,finished_at,verified_at")
-        .eq("id", attemptId).eq("device_id", device.id)
-        .eq("store_id", device.store_id).eq("outcome", "matched")
-        .eq("matched_staff_id", staffId).maybeSingle();
-      if (me) throw me;
-      if (!match || match.verified_at || !match.finished_at ||
-          Date.now() - new Date(match.finished_at).getTime() > 30000 ||
-          new Date(match.finished_at).getTime() > Date.now() + 5000)
-        return out({ error: "顔確認の有効時間が過ぎました。もう一度カメラを見てください" }, 409);
-      // Reserve the face result for a single explicit punch. A lost response
-      // cannot be replayed; the worker must check current status before retrying.
-      if (action !== "status") {
-        const { data: used, error: ue } = await sb.from("attendance_face_attempts")
-          .update({ verified_staff_id: staffId, verified_at: new Date().toISOString(),
-            reason: "face_punch_" + action })
-          .eq("id", attemptId).eq("device_id", device.id)
-          .eq("matched_staff_id", staffId).is("verified_at", null)
-          .gte("finished_at", new Date(Date.now() - 30000).toISOString())
-          .select("id,started_at").maybeSingle();
-        if (ue) throw ue;
-        if (!used) return out({ error: "顔確認は使用済みです。もう一度カメラを見てください" }, 409);
-        if (action === "clock_in") {
-          verifiedFaceStart = used.started_at;
-          verifiedFaceAttemptId = used.id;
-        }
+      // The database checks and consumes the match atomically when saving a practice punch.
+      if (action === "status") {
+        const { data: match, error } = await sb.from("attendance_face_attempts").select("id")
+          .eq("id", b.attempt_id).eq("store_id", device.store_id).eq("device_id", device.id)
+          .eq("matched_staff_id", staffId).eq("outcome", "matched").is("verified_at", null)
+          .gte("finished_at", new Date(Date.now() - 30000).toISOString()).maybeSingle();
+        if (error) throw error;
+        if (!match) return out({ error: "もう一度カメラで顔を確認してください" }, 409);
       }
     } else {
       const { data: valid, error: ve } = await sb.rpc("verify_staff_kiosk_pin", {
@@ -304,9 +301,14 @@ Deno.serve(async (req: Request) => {
         verified_staff_id: staffId, verified_at: new Date().toISOString(),
       }).eq("id", String(b.attempt_id)).eq("device_id", device.id)
         .is("verified_staff_id", null)
-        .gte("started_at", new Date(Date.now() - 60000).toISOString());
+        .gte("started_at", new Date(Date.now() - (trialPunch ? 600000 : 90000)).toISOString());
       // Failure to save optional face metadata must not block PIN attendance.
       if (error) faceLogSaved = false;
+    }
+    if (trialPunch) {
+      const result = await trialAttendance(sb, { ...b, action }, device, staffId, faceMode);
+      const { status, ...body } = result;
+      return out({ ...body, face_log_saved: faceLogSaved }, status || 200);
     }
     const { data: person } = await sb
       .from("staff_roster")
@@ -360,6 +362,8 @@ Deno.serve(async (req: Request) => {
       const now = new Date();
       // PIN is the fallback when face recognition fails or takes too long.
       // Use only a server-created, PIN-verified attempt from the same device.
+      let verifiedFaceStart: string | null = null;
+      let verifiedFaceAttemptId: string | null = null;
       if (pin && b.attempt_id) {
         const { data: tried, error: te } = await sb.from("attendance_face_attempts")
           .select("id,started_at").eq("id", String(b.attempt_id))

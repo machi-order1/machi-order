@@ -37,17 +37,17 @@ try {
     if (route.request().method() === 'GET') return reply({ device_name: '試験端末', staff: [{ id: 1, display_name: 'テストスタッフ' }] });
     if (body.action === 'face_begin') return reply({ attempt_id: 'test-attempt', started_at: new Date().toISOString() });
     if (body.action === 'face_identify') { faceCalls++; return reply({ ok: true, person: mode === 'match' ? { id: 1, display_name: 'テストスタッフ' } : null }); }
-    if (body.action === 'status') return reply({ person: { id: 1, display_name: 'テストスタッフ' }, current: { working: false, on_break: false }, shifts: [] });
-    if (body.action === 'clock_in') { punches++; lastPunch = body; return reply({ ok: true, shift: { clock_in: '2026-10-02T02:00:00Z' } }); }
+    if (body.action === 'trial_status') return reply({ person: { id: 1, display_name: 'テストスタッフ' }, current: { working: false, on_break: false }, shifts: [] });
+    if (body.action === 'trial_clock_in') { punches++; lastPunch = body; return reply({ ok: true, trial:true, shift: { clock_in: '2026-10-02T02:00:00Z' } }); }
     return reply({ ok: true });
   });
-  await page.goto(origin + '/attendance-kiosk.html');
+  await page.goto(origin + '/attendance-kiosk.html?mode=trial');
   await page.locator('#actions:not(.hide)').waitFor();
   assert.equal(faceCalls, 1, 'Camera recognition starts on opening the registered kiosk');
   assert.equal(punches, 0, 'Recognizing a face does not clock in automatically');
   assert.match(await page.locator('#detail').textContent(), /テストスタッフ/);
   await page.locator('#clock-in').click();
-  await page.locator('#state').getByText('打刻完了').waitFor();
+  await page.locator('#state').getByText('試験打刻完了').waitFor();
   assert.equal(punches, 1);
   assert.equal(lastPunch.attempt_id, 'test-attempt');
   assert.equal('pin' in lastPunch, false, 'Matched face punch does not ask for a PIN');

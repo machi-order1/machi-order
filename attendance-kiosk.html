@@ -153,16 +153,17 @@
     <header class="top">
       <small>MACHI ORDER · ATTENDANCE</small>
       <h1>店舗打刻</h1>
-      <div id="device">端末を確認しています…</div>
+      <p id="mode-notice"></p><div id="device">端末を確認しています…</div>
     </header>
     <main class="wrap">
       <div class="clock" id="clock"></div>
+      <p class="muted" id="arrival-note" role="status" hidden></p>
       <section class="card hide" id="face-panel">
         <h2>カメラで顔を確認 <small>試験運用</small></h2>
         <p class="muted">表示された名前を確認してから出勤・休憩・退勤を押してください。顔が読めない時は名前と暗証番号を使えます。</p>
         <video id="face-video" autoplay muted playsinline hidden style="width:100%;max-height:300px;object-fit:cover;border-radius:14px;transform:scaleX(-1)"></video>
         <p id="face-message" role="status" aria-live="polite"></p>
-        <button class="btn red" id="face-start">カメラをもう一度起動</button>
+        <button class="btn red" id="face-start">顔を読み取る</button>
         <button class="btn outline" id="face-cancel" style="margin-top:10px">顔を待たずに名前・暗証番号で打刻</button>
       </section>
       <section class="card setup hide" id="setup">
@@ -180,6 +181,7 @@
         </div>
         <button class="btn red" id="register">この端末を登録する</button>
       </section>
+      <p style="text-align:center"><a id="switch-mode" href="/attendance-kiosk.html">勤務記録用のPIN打刻を開く</a></p>
       <section class="card hide" id="chooser">
         <h2>自分の名前を選んでください</h2>
         <div class="staff-grid" id="staff"></div>
@@ -273,6 +275,20 @@
             localStorage.mo_staff_token ||
             "",
           deviceToken = () => localStorage.machi_kiosk_token || "";
+        const trial = new URLSearchParams(location.search).get("mode") === "trial";
+        if (!trial) {
+          $("#switch-mode").href = "/attendance-kiosk.html?mode=trial";
+          $("#switch-mode").textContent = "顔打刻を練習する";
+        }
+        function markArrival() {
+          const note = $("#arrival-note");
+          note.hidden = false;
+          note.textContent = "端末での操作開始 " + new Date().toLocaleTimeString("ja-JP", {timeZone:"Asia/Tokyo"}) +
+            "。通信できず打刻完了が出ない時は、この時刻を店長に伝えてください。";
+        }
+        if (trial) markArrival();
+        let pinAttempt = null, punchRequest = null;
+        $("#mode-notice").textContent = trial ? "顔打刻の練習 ｜ 給与への反映はありません" : "勤務記録用 ｜ 名前と暗証番号で打刻";
         let roster = [],
           selected = null,
           pin = "",
@@ -317,6 +333,7 @@
           });
         }
         async function api(method = "GET", body = null, manager = false) {
+          if (body?.trial === true) body = { ...body, action: "trial_" + body.action };
           const headers = { "Content-Type": "application/json" };
           if (manager) headers.Authorization = "Bearer " + managerToken();
           else if (deviceToken()) headers["x-kiosk-token"] = deviceToken();
@@ -342,6 +359,7 @@
         }
         function choose(x) {
           if (busy || !x) return;
+          if (trial && $("#arrival-note").hidden) markArrival();
           session++;
           window.MachiFace?.choose();
           $("#face-panel").classList.add("hide");
@@ -354,12 +372,12 @@
           $("#pin").focus();
           setMsg("");
         }
-        function showRoster() {
+        function showRoster(startCamera = false) {
           if (busy) return;
           session++;
           window.MachiFace?.reset();
           $("#face-panel").hidden = false;
-          $("#face-panel").classList.remove("hide");
+          $("#face-panel").classList.toggle("hide", !trial);
           $("#face-settings").classList.add("hide");
           $("#pin").value = "";
           $("#requests").classList.add("hide");
@@ -367,6 +385,8 @@
           $("#confirmed-list").textContent = "";
           $("#request-note").value = "";
           selected = null;
+          pinAttempt = null;
+          punchRequest = null;
           pin = "";
           snapshot = null;
           faceAttempt = null;
@@ -382,7 +402,7 @@
                   `<button class="person" data-id="${x.id}">${esc(x.display_name)}</button>`,
               )
               .join("") ||
-            '<div class="muted">暗証番号が設定済みのスタッフがいません。スタッフ名簿から設定してください。</div>';
+            '<div class="muted">この店舗は打刻用の暗証番号が未設定です。店長が<a href="/staff-management.html">スタッフ名簿</a>で設定してから、画面を開き直してください。</div>';
           document
             .querySelectorAll(".person")
             .forEach(
@@ -390,7 +410,10 @@
                 (b.onclick = () =>
                   choose(roster.find((x) => x.id === Number(b.dataset.id)))),
             );
-          window.MachiFace?.start();
+          if (startCamera !== true) $("#arrival-note").hidden = true;
+          $("#face-message").textContent = "";
+          setMsg("");
+          if (trial && startCamera === true && roster.length) window.MachiFace?.start();
         }
         function renderStatus() {
           const c = snapshot.current || {},
@@ -400,19 +423,19 @@
           $("#pin-card").classList.add("hide");
           $("#status").classList.remove("hide");
           $("#actions").classList.remove("hide");
-          $("#face-settings").classList.toggle("hide", !pin);
+          $("#face-settings").classList.toggle("hide", !pin || !trial);
           $("#state").textContent = !working
             ? "未出勤"
             : onBreak
               ? "休憩中"
               : "勤務中";
           $("#detail").innerHTML =
-            `<b>${esc(snapshot.person.display_name)}</b>${working ? `<br>出勤 ${fmt(s.clock_in)}${s.break_minutes ? `／終了済み休憩 ${s.break_minutes}分` : ""}` : "<br>出勤すると勤務時間の計測を開始します。"}`;
+            `<b>${esc(snapshot.person.display_name)}</b>${working && s ? `<br>出勤 ${fmt(s.clock_in)}${s.break_minutes ? `／終了済み休憩 ${s.break_minutes}分` : ""}` : trial ? "<br>試験打刻として保存します。" : "<br>出勤すると勤務時間の計測を開始します。"}`;
           $("#clock-in").classList.toggle("hide", working);
           $("#break-start").classList.toggle("hide", !working || onBreak);
           $("#break-end").classList.toggle("hide", !working || !onBreak);
           $("#clock-out").classList.toggle("hide", !working || onBreak);
-          $("#requests-open").classList.toggle("hide", !pin);
+          $("#requests-open").classList.toggle("hide", !pin || trial);
           $("#lock").textContent = faceAttempt ? "名前が違う・顔確認に戻る" : "終了して名前選択へ";
           clearTimeout(lockTimer);
           lockTimer = setTimeout(showRoster, 30000);
@@ -429,11 +452,13 @@
           clearTimeout(lockTimer);
           try {
             $("#open").disabled = true;
+            if (trial && $("#arrival-note").hidden) markArrival();
+            pinAttempt = trial ? await window.MachiFace?.firstAttempt() : null;
             snapshot = await api("POST", {
-              action: "status",
+              action: "status", trial,
               staff_id: selected.id,
               pin,
-              attempt_id: window.MachiFace?.attemptId(),
+              attempt_id: pinAttempt,
             });
             if (thisSession !== session) return;
             renderStatus();
@@ -459,7 +484,7 @@
           faceAttempt = attemptId;
           pin = "";
           try {
-            snapshot = await api("POST", { action: "status", staff_id: matched.id, attempt_id: attemptId });
+            snapshot = await api("POST", { action: "status", trial, staff_id: matched.id, attempt_id: attemptId });
             if (thisSession !== session) return;
             $("#chooser").classList.add("hide");
             $("#face-panel").classList.add("hide");
@@ -481,32 +506,37 @@
             .forEach((b) => (b.disabled = true));
           try {
             setMsg("記録しています。完了表示をお待ちください");
-            const receipt = await api("POST", { action, staff_id: selected.id,
+            if (trial && (!punchRequest || punchRequest.action !== action)) {
+              punchRequest = { action, id: crypto.randomUUID() };
+            }
+            const receipt = await api("POST", { action, trial, request_id: punchRequest?.id, staff_id: selected.id,
               ...(faceAttempt ? { attempt_id: faceAttempt } : { pin,
-                attempt_id: window.MachiFace?.attemptId() }) });
+                attempt_id: pinAttempt }) });
             faceAttempt = null;
             if (receipt.ok !== true) throw Error("打刻の完了を確認できませんでした。現在の状態を確認してください。");
-            const recordedAt = {clock_in: receipt.shift?.clock_in, clock_out: receipt.shift?.clock_out, break_start: receipt.break?.started_at}[action];
-            const confirmation = selected.display_name + "さん " +
+            punchRequest = null;
+            if (trial && receipt.trial !== true) throw Error("試験打刻の保存先を確認できませんでした。店長に確認してください");
+            const recordedAt = receipt.effective_at || {clock_in: receipt.shift?.clock_in, clock_out: receipt.shift?.clock_out, break_start: receipt.break?.started_at}[action];
+            const confirmation = (trial ? "【試験打刻】" : "") + selected.display_name + "さん " +
               (recordedAt ? fmt(recordedAt) + " " : "") + {
                 clock_in: "出勤を記録しました",
                 break_start: "休憩開始を記録しました",
                 break_end: "休憩終了を記録しました",
                 clock_out: "退勤を記録しました",
-              }[action];
+              }[action] + (receipt.needs_review ? "。開始時刻は店長確認の対象です" : "");
             setMsg(
               confirmation,
               true,
             );
             // A failed status refresh must not turn a saved punch into an error.
             try {
-            if (pin) snapshot = await api("POST", {
+            if (pin && !trial) snapshot = await api("POST", {
               action: "status", staff_id: selected.id, pin,
             });
             else {
               $("#actions").classList.add("hide");
               $("#status").classList.remove("hide");
-              $("#state").textContent = "打刻完了";
+              $("#state").textContent = trial ? "試験打刻完了" : "打刻完了";
               $("#detail").textContent = confirmation;
               $("#face-settings").classList.add("hide");
               clearTimeout(lockTimer);
@@ -523,7 +553,7 @@
             lockTimer = setTimeout(showRoster, 3500);
           } catch (e) {
             faceAttempt = null;
-            if (!pin) { busy = false; showRoster(); }
+            if (!pin || trial) { busy = false; showRoster(); }
             setMsg(e.message);
           } finally {
             busy = false;
@@ -536,7 +566,8 @@
           if (!managerToken()) {
             $("#setup").classList.remove("hide");
             $("#setup").innerHTML =
-              '<h2>店長ログインが必要です</h2><a class="btn red" style="display:block;text-align:center;text-decoration:none" href="/login.html?next=/attendance-kiosk.html">ログインして端末を登録</a>';
+              '<h2>店長による初回設定</h2><p>スタッフ名簿で名前・勤務店舗・打刻用の暗証番号を設定し、このタブレットを登録してください。</p><p><a href="/staff-management.html">スタッフ名簿を開く</a></p><a class="btn red" style="display:block;text-align:center;text-decoration:none" href="/login.html?next=/attendance-kiosk.html">ログインして端末を登録</a>';
+            $("#setup a.btn").href = "/login.html?next=" + encodeURIComponent("/attendance-kiosk.html" + (trial ? "?mode=trial" : ""));
             return;
           }
           try {
@@ -583,7 +614,7 @@
             const j = await api();
             roster = j.staff || [];
             $("#device").textContent = j.device_name;
-            showRoster();
+            showRoster(trial);
           } catch (e) {
             if (e.status === 401) {
               localStorage.removeItem("machi_kiosk_token");
@@ -705,7 +736,7 @@
           }
         };
         $("#register").onclick = register;
-        window.MachiFace?.init({ api,
+        window.MachiFace?.init({ api, onStart: () => { if ($("#arrival-note").hidden) markArrival(); },
           identify: identified,
           credentials: () => { touchSession(); return selected && pin ? { staff_id: selected.id, pin } : null; },
         });
