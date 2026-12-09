@@ -1,5 +1,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.95.0";
 import { managerRequests, staffRequests } from "./requests.ts";
+import { faceAction } from "./faces.ts";
+import { trialAttendance } from "./trial.ts";
+import { effectiveClockIn } from "./clock-in-time.js";
 
 const H = {
   "Access-Control-Allow-Origin": "*",
@@ -149,8 +152,35 @@ Deno.serve(async (req: Request) => {
       });
     }
     if (req.method !== "POST") return out({ error: "未対応の操作です" }, 405);
-    const b = await req.json(),
-      action = String(b.action || "");
+    const b = await req.json();
+    const requestedAction = String(b.action || "");
+    const trialPunch = ["trial_status", "trial_clock_in", "trial_break_start", "trial_break_end", "trial_clock_out"].includes(requestedAction);
+    if (b.trial === true && !trialPunch) return out({ error: "試験打刻の画面を開き直してください" }, 409);
+    const action = trialPunch ? requestedAction.slice(6) : requestedAction;
+    if (action === "trial_history" || action === "face_attempts") {
+      if (!manager) return out({ error: "店長ログインが必要です" }, 401);
+      const {data: memberships, error: membershipError} = await sb.from("store_memberships")
+        .select("store_id").eq("user_id", manager.user.id).eq("active", true).in("role", ["owner","admin","manager"]);
+      if (membershipError) throw membershipError;
+      const allowedIds = (memberships || []).map((m: any) => m.store_id);
+      if (action === "trial_history") {
+        const {data, error} = await sb.from("attendance_trial_punches")
+          .select("action,method,started_at,effective_at,recorded_at,needs_review,staff_roster(display_name),stores(name)")
+          .in("store_id", allowedIds).order("recorded_at", {ascending:false}).limit(100);
+        if (error) throw error;
+        return out({ punches: data || [] });
+      }
+
+      const { data, error } = await sb.from("attendance_face_attempts")
+        .select("id,store_id,started_at,finished_at,outcome,reason,matched_staff_id,verified_staff_id,verified_at")
+        .in("store_id", allowedIds).order("started_at", { ascending: false }).limit(100);
+      if (error) throw error;
+      const ids = [...new Set((data || []).flatMap((x: any) => [x.matched_staff_id, x.verified_staff_id]).filter(Boolean))];
+      const { data: people, error: pe } = ids.length ? await sb.from("staff_roster")
+        .select("id,display_name").eq("company_id", companyId).in("id", ids) : { data: [], error: null };
+      if (pe) throw pe;
+      return out({ attempts: data || [], people: people || [], stores: manager.stores });
+    }
     if (["request_list", "request_review"].includes(action)) {
       if (!manager) return out({ error: "店長ログインが必要です" }, 401);
       return await managerRequests(sb, b, manager.user.id);
@@ -230,19 +260,56 @@ Deno.serve(async (req: Request) => {
     }
 
     if (!device) return out({ error: "この端末は未登録です" }, 401);
+    if (["face_begin", "face_identify", "face_fallback"].includes(action)) {
+      const result = await faceAction(sb, b, device);
+      const { status, ...body } = result;
+      return out(body, status || 200);
+    }
     const staffId = Number(b.staff_id || 0),
-      pin = String(b.pin || "");
-    const { data: valid, error: ve } = await sb.rpc("verify_staff_kiosk_pin", {
-      p_store_id: device.store_id,
-      p_staff_id: staffId,
-      p_pin: pin,
-    });
-    if (ve) throw ve;
-    if (!valid)
-      return out(
-        { error: "暗証番号が違うか、一時的にロックされています" },
-        401,
-      );
+      pin = String(b.pin || ""),
+      faceMode = !!b.attempt_id && !pin &&
+        ["status", "clock_in", "break_start", "break_end", "clock_out"].includes(action);
+    if (faceMode && !trialPunch)
+      return out({ error: "顔打刻の試験画面を開き直してください。本番打刻は名前と暗証番号で行えます" }, 409);
+    if (faceMode) {
+      // The database checks and consumes the match atomically when saving a practice punch.
+      if (action === "status") {
+        const { data: match, error } = await sb.from("attendance_face_attempts").select("id")
+          .eq("id", b.attempt_id).eq("store_id", device.store_id).eq("device_id", device.id)
+          .eq("matched_staff_id", staffId).eq("outcome", "matched").is("verified_at", null)
+          .gte("finished_at", new Date(Date.now() - 30000).toISOString()).maybeSingle();
+        if (error) throw error;
+        if (!match) return out({ error: "もう一度カメラで顔を確認してください" }, 409);
+      }
+    } else {
+      const { data: valid, error: ve } = await sb.rpc("verify_staff_kiosk_pin", {
+        p_store_id: device.store_id, p_staff_id: staffId, p_pin: pin,
+      });
+      if (ve) throw ve;
+      if (!valid)
+        return out({ error: "暗証番号が違うか、一時的にロックされています" }, 401);
+    }
+    if (["face_enroll", "face_delete"].includes(action)) {
+      const result = await faceAction(sb, b, device, staffId);
+      const { status, ...body } = result;
+      return out(body, status || 200);
+    }
+    // A manual PIN may be linked to the preceding failed face attempt for audit.
+    let faceLogSaved = true;
+    if (action === "status" && b.attempt_id && !faceMode) {
+      const { error } = await sb.from("attendance_face_attempts").update({
+        verified_staff_id: staffId, verified_at: new Date().toISOString(),
+      }).eq("id", String(b.attempt_id)).eq("device_id", device.id)
+        .is("verified_staff_id", null)
+        .gte("started_at", new Date(Date.now() - (trialPunch ? 600000 : 90000)).toISOString());
+      // Failure to save optional face metadata must not block PIN attendance.
+      if (error) faceLogSaved = false;
+    }
+    if (trialPunch) {
+      const result = await trialAttendance(sb, { ...b, action }, device, staffId, faceMode);
+      const { status, ...body } = result;
+      return out({ ...body, face_log_saved: faceLogSaved }, status || 200);
+    }
     const { data: person } = await sb
       .from("staff_roster")
       .select("id,display_name,hourly_wage,auth_user_id")
@@ -285,13 +352,32 @@ Deno.serve(async (req: Request) => {
         .order("scheduled_start");
       return out({
         person: { id: person.id, display_name: person.display_name },
+        face_log_saved: faceLogSaved,
         current: { working: !!current, on_break: onBreak, shift: current },
         shifts: shifts || [],
       });
     }
     if (action === "clock_in") {
       if (current) return out({ error: "すでに出勤中です" }, 409);
-      const now = new Date(),
+      const now = new Date();
+      // PIN is the fallback when face recognition fails or takes too long.
+      // Use only a server-created, PIN-verified attempt from the same device.
+      let verifiedFaceStart: string | null = null;
+      let verifiedFaceAttemptId: string | null = null;
+      if (pin && b.attempt_id) {
+        const { data: tried, error: te } = await sb.from("attendance_face_attempts")
+          .select("id,started_at").eq("id", String(b.attempt_id))
+          .eq("device_id", device.id).eq("store_id", device.store_id)
+          .eq("verified_staff_id", staffId).maybeSingle();
+        if (te) throw te;
+        if (tried) {
+          verifiedFaceStart = tried.started_at;
+          verifiedFaceAttemptId = tried.id;
+        }
+      }
+      const clockInAt = effectiveClockIn(now, verifiedFaceStart);
+      const faceAttemptForShift = clockInAt !== now ? verifiedFaceAttemptId : null;
+      const recordedAt = now.toISOString(),
         { data: scheduled } = await sb
           .from("work_shifts")
           .select("*")
@@ -306,7 +392,9 @@ Deno.serve(async (req: Request) => {
         const { data, error } = await sb
           .from("work_shifts")
           .update({
-            clock_in: now.toISOString(),
+            clock_in: clockInAt.toISOString(),
+            clock_in_recorded_at: recordedAt,
+            clock_in_face_attempt_id: faceAttemptForShift,
             status: "working",
             hourly_wage_snapshot:
               scheduled.hourly_wage_snapshot || person.hourly_wage,
@@ -334,7 +422,9 @@ Deno.serve(async (req: Request) => {
             user_id: person.auth_user_id,
             shift_date: today,
             scheduled_start: local,
-            clock_in: now.toISOString(),
+            clock_in: clockInAt.toISOString(),
+            clock_in_recorded_at: recordedAt,
+            clock_in_face_attempt_id: faceAttemptForShift,
             status: "working",
             hourly_wage_snapshot: person.hourly_wage,
             note: "店舗端末から予定外出勤",

@@ -93,7 +93,7 @@ Deno.serve(async (req: Request) => {
       const { data: shifts, error } = await sb
         .from("work_shifts")
         .select(
-          "id,store_id,roster_staff_id,user_id,shift_date,scheduled_start,scheduled_end,clock_in,clock_out,break_minutes,hourly_wage_snapshot,labor_cost,status,note,updated_at",
+          "id,store_id,roster_staff_id,user_id,shift_date,scheduled_start,scheduled_end,clock_in,clock_in_recorded_at,clock_in_face_attempt_id,clock_out,break_minutes,hourly_wage_snapshot,labor_cost,status,note,updated_at",
         )
         .in("store_id", storeIds)
         .gte("shift_date", from)

@@ -114,9 +114,9 @@ document.addEventListener('DOMContentLoaded',()=>{
 document.addEventListener('DOMContentLoaded',()=>{
  if(location.pathname!=='/staff.html'&&location.pathname!=='/staff')return;
  const grid=document.querySelector('.grid'),shift=grid?.querySelector('a[href="/my-shifts.html"]');
- if(!grid||!shift||grid.querySelector('a[href="/time-clock.html"]'))return;
+ if(!grid||!shift||grid.querySelector('a[href="/attendance-kiosk.html?mode=trial"]'))return;
  const link=document.createElement('a');
- link.className='mo-card tile';link.href='/time-clock.html';
- link.innerHTML='<i>⏱</i><b>勤怠打刻</b><small>出勤・休憩・退勤</small>';
+ link.className='mo-card tile';link.href='/attendance-kiosk.html?mode=trial';
+ link.innerHTML='<i>⏱</i><b>勤怠打刻</b><small>顔打刻の練習・勤務用PIN打刻</small>';
  grid.insertBefore(link,shift);
 });
