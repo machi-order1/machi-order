@@ -97,10 +97,13 @@ Deno.serve(async (req: Request) => {
         option_ids: Array.isArray(item.option_ids) ? item.option_ids.map(Number).filter(Boolean) : [],
       }))
       const requestId = String(body.request_id || '').replace(/^customer-/, '')
+      const scanId = String(body.scan_id || '')
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)) return out({ error: '注文識別番号が無効です' }, 400)
-      const { data, error } = await sb.rpc('place_customer_order_idempotent', { p_qr_token: token, p_items: normalized, p_client_order_key: requestId })
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(scanId)) return out({ error: 'QRコードを再読み取りしてください' }, 400)
+      const { data, error } = await sb.rpc('place_customer_order_once_per_scan', { p_qr_token: token, p_items: normalized, p_client_order_key: requestId, p_scan_id: scanId })
       if (error) {
         const message = String(error.message || '')
+        if (message.includes('QRコードを再読み取り')) return out({ error: '追加注文は席のQRコードを再読み取りしてください' }, 409)
         if (message.includes('営業時間外')) return out({ error: '現在は営業時間外です' }, 409)
         if (message.includes('注文受付を停止')) return out({ error: '現在、注文受付を一時停止しています' }, 409)
         if (message.includes('売り切れ') || message.includes('販売停止') || message.includes('現在注文できません')) return out({ error: '売り切れ・販売停止の商品が含まれています' }, 409)
