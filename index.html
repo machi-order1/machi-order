@@ -91,7 +91,8 @@
       scanCompleted = true;
       const clean = new URL(location.href);
       clean.searchParams.delete('t');
-      history.replaceState(null, '', clean.pathname + clean.search + clean.hash);
+      try { history.replaceState(null, '', clean.pathname + clean.search + clean.hash); } catch {}
+      closeModal();
       $('added-notice')?.remove();
       $('happy-offer').classList.add('hidden');
       $('tabs').classList.add('hidden');
