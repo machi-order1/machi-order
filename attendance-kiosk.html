@@ -166,6 +166,17 @@
         <button class="btn red" id="face-start">顔を読み取る</button>
         <button class="btn outline" id="face-cancel" style="margin-top:10px">顔を待たずに名前・暗証番号で打刻</button>
       </section>
+      <section class="card" id="arrival-help" hidden>
+        <button type="button" class="btn outline" id="arrival-open">出勤を打刻できないときは店長に申告</button>
+        <form id="arrival-form" hidden>
+          <p>試験打刻を始めた端末時刻 <b id="arrival-time"></b></p>
+          <p>店長が本人と時刻を確認します。給与には反映されません。</p>
+          <div class="field"><label for="arrival-name">自分の名前</label><input id="arrival-name" maxlength="60" autocomplete="off" required></div>
+          <button class="btn red">この時刻で申告する</button>
+        </form>
+        <p id="arrival-result" role="status"></p><small id="arrival-pending" role="status"></small>
+        <button type="button" class="btn outline" id="arrival-sync" hidden>未送信分を送る</button>
+      </section>
       <section class="card setup hide" id="setup">
         <h2>この端末を登録</h2>
         <p class="muted">
@@ -265,6 +276,7 @@
       <div class="msg" id="msg" role="alert"></div>
     </main>
     <script src="/attendance-face.js"></script>
+    <script src="/attendance-arrival-report.js"></script>
     <script>
       (() => {
         const API =
@@ -281,12 +293,18 @@
           $("#switch-mode").textContent = "顔打刻を練習する";
         }
         function markArrival() {
+          const now = new Date();
+          window.MachiArrivalReports?.begin(now);
           const note = $("#arrival-note");
           note.hidden = false;
-          note.textContent = "端末での操作開始 " + new Date().toLocaleTimeString("ja-JP", {timeZone:"Asia/Tokyo"}) +
+          note.textContent = "端末での操作開始 " + now.toLocaleTimeString("ja-JP", {timeZone:"Asia/Tokyo"}) +
             "。通信できず打刻完了が出ない時は、この時刻を店長に伝えてください。";
         }
-        if (trial) markArrival();
+        if (trial) {
+          window.MachiArrivalReports?.init(api, !!deviceToken());
+          markArrival();
+          if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+        }
         let pinAttempt = null, punchRequest = null;
         $("#mode-notice").textContent = trial ? "顔打刻の練習 ｜ 給与への反映はありません" : "勤務記録用 ｜ 名前と暗証番号で打刻";
         let roster = [],
@@ -372,7 +390,7 @@
           $("#pin").focus();
           setMsg("");
         }
-        function showRoster(startCamera = false) {
+        function showRoster(startCamera = false, keepArrival = false) {
           if (busy) return;
           session++;
           window.MachiFace?.reset();
@@ -410,7 +428,7 @@
                 (b.onclick = () =>
                   choose(roster.find((x) => x.id === Number(b.dataset.id)))),
             );
-          if (startCamera !== true) $("#arrival-note").hidden = true;
+          if (startCamera !== true && !keepArrival) { $("#arrival-note").hidden = true; if (trial) window.MachiArrivalReports?.reset(); }
           $("#face-message").textContent = "";
           setMsg("");
           if (trial && startCamera === true && roster.length) window.MachiFace?.start();
@@ -553,7 +571,11 @@
             lockTimer = setTimeout(showRoster, 3500);
           } catch (e) {
             faceAttempt = null;
-            if (!pin || trial) { busy = false; showRoster(); }
+            if (!pin || trial) {
+              busy = false;
+              const hadArrival = trial && !$("#arrival-note").hidden;
+              showRoster(false, hadArrival);
+            }
             setMsg(e.message);
           } finally {
             busy = false;
@@ -613,14 +635,19 @@
           try {
             const j = await api();
             roster = j.staff || [];
+            if (trial) window.MachiArrivalReports?.registered(j.device_id);
             $("#device").textContent = j.device_name;
             showRoster(trial);
           } catch (e) {
             if (e.status === 401) {
               localStorage.removeItem("machi_kiosk_token");
+              if (trial) window.MachiArrivalReports?.registered(null);
               $("#device").textContent = "初回設定";
               setup();
-            } else setMsg(e.message);
+            } else {
+              $("#device").textContent = "通信を確認できませんでした。接続後に画面を開き直してください。";
+              setMsg(e.message);
+            }
           }
         }
         $("#back").onclick = (e) => {
