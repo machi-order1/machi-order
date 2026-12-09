@@ -17,3 +17,8 @@ export function matchFace(probe, people) {
   if (!best || best.distance > 0.45 || (ranked[1] && ranked[1].distance - best.distance < 0.08)) return null;
   return best.person;
 }
+export function duplicateFace(samples, existing, threshold = 0.4) {
+  return existing.some(person => (person.descriptors || []).filter(validDescriptor)
+    .some(saved => samples.some(sample => validDescriptor(sample) &&
+      Math.hypot(...sample.map((value, i) => value - saved[i])) <= threshold)));
+}

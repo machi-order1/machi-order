@@ -1,4 +1,4 @@
-import { MODEL, validDescriptor, matchFace } from './face-match.js';
+import { MODEL, validDescriptor, matchFace, duplicateFace } from './face-match.js';
 
 export async function faceAction(sb: any, b: any, device: any, staffId?: number): Promise<any> {
   const action = b.action;
@@ -11,6 +11,18 @@ export async function faceAction(sb: any, b: any, device: any, staffId?: number)
     if (b.descriptors.some((sample: number[]) =>
       Math.hypot(...sample.map((x, i) => x - b.descriptors[0][i])) > 0.4))
       return { error: '同じ顔を正面から3回撮り直してください', status: 400 };
+    const { data: coworkers, error: coe } = await sb.from('staff_store_assignments')
+      .select('staff_id').eq('store_id', device.store_id).eq('active', true);
+    if (coe) throw coe;
+    const otherIds = (coworkers || []).map((x: any) => x.staff_id)
+      .filter((id: number) => id !== staffId);
+    if (otherIds.length) {
+      const { data: existing, error: ee } = await sb.from('staff_face_templates')
+        .select('staff_id,descriptors').eq('model', MODEL).in('staff_id', otherIds);
+      if (ee) throw ee;
+      if (duplicateFace(b.descriptors, existing || []))
+        return { error: 'この顔は同じ店舗の別スタッフに登録されています。店長に確認してください', status: 409 };
+    }
     const { error } = await sb.from('staff_face_templates').upsert({
       staff_id: staffId, model: MODEL, descriptors: b.descriptors,
       consent_at: new Date().toISOString(), updated_at: new Date().toISOString(),

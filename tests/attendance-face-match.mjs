@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { validDescriptor, matchFace } from '../supabase/functions/attendance-kiosk-api/face-match.js';
+import { validDescriptor, matchFace, duplicateFace } from '../supabase/functions/attendance-kiosk-api/face-match.js';
 const face = Array(128).fill(0); face[0] = 1;
 const shifted = distance => { const x = [...face]; x[1] = distance; return x; };
 assert.equal(validDescriptor(face), true);
@@ -10,4 +10,6 @@ assert.equal(matchFace(face,[{staff_id:1,descriptors:[shifted(.46)]}]),null);
 assert.equal(matchFace(face,[{staff_id:1,descriptors:[shifted(.2)]},{staff_id:2,descriptors:[shifted(.25)]}]),null);
 assert.equal(matchFace(face,[{staff_id:1,descriptors:[shifted(.2)]},{staff_id:2,descriptors:[shifted(.4)]}]).staff_id,1);
 assert.equal(matchFace(face,[{staff_id:1,descriptors:[null]}]),null);
-console.log('PASS: invalid descriptors, no templates, confident match, conservative rejection, ambiguous identity rejection.');
+assert.equal(duplicateFace([face], [{staff_id:2,descriptors:[shifted(.2)]}]),true);
+assert.equal(duplicateFace([face], [{staff_id:2,descriptors:[shifted(.5)]}]),false);
+console.log('PASS: invalid descriptors, no templates, confident match, conservative rejection, ambiguous identity rejection, duplicate enrollment rejection.');
