@@ -113,109 +113,44 @@ Deno.serve(async (req: Request) => {
           }))
           .filter((x: any) => x.staff_id),
         rows = (staff || []).map((p: any) => {
-          const ss = all.filter((x: any) => x.staff_id === p.id),
-            actualMinutes = ss.reduce(
-              (n: number, x: any) =>
-                n + mins(x.clock_in, x.clock_out, x.break_minutes),
-              0,
-            ),
-            scheduledMinutes = ss.reduce(
-              (n: number, x: any) =>
-                n + sched(x.scheduled_start, x.scheduled_end, x.break_minutes),
-              0,
-            ),
-            actualPay =
-              p.employment_type === "fixed_salary"
-                ? Number(p.monthly_salary)
-                : ss.reduce(
-                    (n: number, x: any) =>
-                      n +
-                      (x.clock_in && x.clock_out
-                        ? Math.round(
-                            (mins(x.clock_in, x.clock_out, x.break_minutes) /
-                              60) *
-                              Number(x.hourly_wage_snapshot || p.hourly_wage),
-                          )
-                        : 0),
-                    0,
-                  ),
-            scheduledPay =
-              p.employment_type === "fixed_salary"
-                ? Number(p.monthly_salary)
-                : Math.round((scheduledMinutes / 60) * Number(p.hourly_wage));
+          const hourly = p.employment_type !== "fixed_salary";
+          const shifts = all.filter((x: any) => x.staff_id === p.id).map((x: any) => {
+            const wage = Number(x.hourly_wage_snapshot || p.hourly_wage);
+            const actual = mins(x.clock_in, x.clock_out, x.break_minutes);
+            const planned = sched(x.scheduled_start, x.scheduled_end, x.break_minutes);
+            return {
+              ...x,
+              effective_hourly_wage: hourly ? wage : null,
+              actual_minutes: x.clock_in && x.clock_out ? actual : null,
+              scheduled_minutes: planned,
+              base_pay: hourly && x.clock_in && x.clock_out ? Math.round(actual * wage / 60) : null,
+            };
+          });
+          const scoped = filterStore ? shifts.filter((x: any) => x.store_id === filterStore) : shifts;
+          const assignments = p.staff_store_assignments.filter((a: any) => a.active);
+          const assignedHere = assignments.some((a: any) => a.store_id === filterStore);
+          if (filterStore && !assignedHere && !scoped.length) return null;
+          if (!p.active && !scoped.length) return null;
+          const minutes = (list: any[], key: string) =>
+            list.reduce((total, x) => total + Number(x[key] || 0), 0);
+          const fixedShare = (key: string) => {
+            if (!filterStore) return Number(p.monthly_salary);
+            const total = minutes(shifts, key);
+            const share = total ? minutes(scoped, key) / total : (assignedHere ? 1 / assignments.length : 0);
+            return Math.round(p.monthly_salary * share);
+          };
           return {
             ...p,
-            actual_minutes: actualMinutes,
-            scheduled_minutes: scheduledMinutes,
-            actual_pay: actualPay,
-            scheduled_pay: scheduledPay,
-            shifts: ss,
+            shifts: scoped,
+            actual_minutes: minutes(scoped, "actual_minutes"),
+            scheduled_minutes: minutes(scoped, "scheduled_minutes"),
+            actual_pay: hourly ? minutes(scoped, "base_pay") : fixedShare("actual_minutes"),
+            scheduled_pay: hourly
+              ? Math.round(scoped.reduce((n: number, x: any) => n + x.scheduled_minutes * x.effective_hourly_wage / 60, 0))
+              : fixedShare("scheduled_minutes"),
           };
-        });
-      const visible = filterStore
-        ? rows
-            .map((p: any) => {
-              const fs = p.shifts.filter(
-                  (x: any) => x.store_id === filterStore,
-                ),
-                am = fs.reduce(
-                  (n: number, x: any) =>
-                    n + mins(x.clock_in, x.clock_out, x.break_minutes),
-                  0,
-                ),
-                sm = fs.reduce(
-                  (n: number, x: any) =>
-                    n +
-                    sched(x.scheduled_start, x.scheduled_end, x.break_minutes),
-                  0,
-                ),
-                assigned =
-                  p.staff_store_assignments.filter((a: any) => a.active)
-                    .length || 1,
-                actualShare = p.actual_minutes
-                  ? am / p.actual_minutes
-                  : 1 / assigned,
-                scheduledShare = p.scheduled_minutes
-                  ? sm / p.scheduled_minutes
-                  : 1 / assigned;
-              return {
-                ...p,
-                shifts: fs,
-                actual_minutes: am,
-                scheduled_minutes: sm,
-                actual_pay:
-                  p.employment_type === "fixed_salary"
-                    ? Math.round(p.monthly_salary * actualShare)
-                    : fs.reduce(
-                        (n: number, x: any) =>
-                          n +
-                          (x.clock_in && x.clock_out
-                            ? Math.round(
-                                (mins(
-                                  x.clock_in,
-                                  x.clock_out,
-                                  x.break_minutes,
-                                ) /
-                                  60) *
-                                  Number(
-                                    x.hourly_wage_snapshot || p.hourly_wage,
-                                  ),
-                              )
-                            : 0),
-                        0,
-                      ),
-                scheduled_pay:
-                  p.employment_type === "fixed_salary"
-                    ? Math.round(p.monthly_salary * scheduledShare)
-                    : Math.round((sm / 60) * p.hourly_wage),
-              };
-            })
-            .filter((p: any) =>
-              p.staff_store_assignments.some(
-                (a: any) => a.store_id === filterStore && a.active,
-              ),
-            )
-        : rows;
+        }),
+        visible = rows.filter((p: any) => p !== null);
       return O({
         month,
         stores,

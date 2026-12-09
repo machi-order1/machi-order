@@ -139,6 +139,7 @@
         max-width: 540px;
         margin: 25px auto;
       }
+      .review-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
       .field {
         margin: 12px 0;
       }
@@ -256,7 +257,8 @@
     <div class="modal" id="attendanceModal">
       <div class="modalbox">
         <h2>勤怠を確定</h2>
-        <input type="hidden" id="attendanceId" />
+        <p id="attendanceContext"></p>
+        <p class="muted">実際に確認した出退勤時刻を入力してください。</p>
         <div class="field">
           <label for="reason">入力・修正の理由</label
           ><input
@@ -275,7 +277,8 @@
           <label>休憩（分）</label
           ><input id="breakMinutes" type="number" min="0" value="0" />
         </div>
-        <div class="msg" id="attendanceMsg"></div>
+        <p id="payPreview" aria-live="polite"></p>
+        <div class="msg" id="attendanceMsg" role="status"></div>
         <div class="actions">
           <button class="btn close">閉じる</button
           ><button class="btn primary" id="saveAttendance">確定</button>
@@ -292,7 +295,7 @@
             localStorage.mo_staff_token ||
             "",
           yen = (n) => "¥" + Number(n || 0).toLocaleString(),
-          hours = (n) => (Number(n || 0) / 60).toFixed(1) + "h",
+          hours = (n) => Math.floor(Number(n || 0) / 60) + "時間" + (n % 60 ? n % 60 + "分" : ""),
           esc = (s) =>
             String(s ?? "").replace(
               /[&<>"']/g,
@@ -306,6 +309,7 @@
                 })[c],
             );
         let data = { staff: [], stores: [], summary: {} },
+          editingAttendance = null,
           loadedStores = false,
           loadVersion = 0;
         if (!tok()) {
@@ -404,7 +408,9 @@
             (p.shifts || [])
               .filter((x) => x.shift_date < today && x.status !== "completed")
               .map((x) => ({
+                id: x.id,
                 name: p.display_name,
+                store: data.stores.find((s) => s.id === x.store_id)?.name || "",
                 date: x.shift_date,
                 working: !!x.clock_in,
               })),
@@ -417,13 +423,13 @@
             unfinished
               .map(
                 (x) =>
-                  "<p>" +
+                  '<p class="review-item"><span>' +
                   esc(x.date) +
                   " " +
-                  esc(x.name) +
+                  esc(x.store) + " " + esc(x.name) +
                   "：" +
                   (x.working ? "退勤が未入力" : "実績が未入力") +
-                  "</p>",
+                  '</span><button class="btn" data-att="' + Number(x.id) + '">確認する</button></p>',
               )
               .join("");
           let s = data.summary || {};
@@ -435,7 +441,7 @@
             (data.staff || [])
               .map(
                 (p) =>
-                  `<article class="card"><div class="row"><div><div class="name">${esc(p.display_name)}</div><span class="badge">${p.employment_type === "fixed_salary" ? "固定給" : "時給 " + yen(p.hourly_wage)}</span></div><div style="text-align:right"><div class="pay">${yen(p.actual_pay)}</div><div class="muted">予定 ${yen(p.scheduled_pay)}</div></div></div><div class="muted" style="margin-top:8px">実働 ${hours(p.actual_minutes)} ／ 予定 ${hours(p.scheduled_minutes)}</div>${(p.shifts || []).map((x) => `<div class="shift"><div class="row"><b>${x.shift_date}　${String(x.scheduled_start || "").slice(0, 5)}〜${String(x.scheduled_end || "").slice(0, 5)}</b><span>${esc(data.stores.find((s) => s.id === x.store_id)?.name || "")}</span></div><div class="muted">${x.status === "completed" ? "確定 " + dt(x.clock_in) + "〜" + dt(x.clock_out) : "勤怠未確定"}</div>${x.clock_in_face_attempt_id && x.clock_in_recorded_at ? `<div class="muted">顔確認開始から出勤時刻を採用。保存操作 ${dt(x.clock_in_recorded_at)}（要確認）</div>` : ""}<button class="btn" data-att="${x.id}" style="margin-top:7px">${x.status === "completed" ? "勤怠を修正" : "出退勤を入力"}</button>${x.status === "scheduled" && !x.clock_in ? ` <button class="btn" data-edit="${x.id}">予定を変更</button> <button class="btn" data-cancel="${x.id}">取消</button>` : ""}</div>`).join("")}</article>`,
+                  `<article class="card"><div class="row"><div><div class="name">${esc(p.display_name)}</div><span class="badge">${p.employment_type === "fixed_salary" ? "固定給" : "時給 " + yen(p.hourly_wage)}</span></div><div style="text-align:right"><div class="pay">${yen(p.actual_pay)}</div><div class="muted">予定 ${yen(p.scheduled_pay)}</div></div></div><div class="muted" style="margin-top:8px">実働 ${hours(p.actual_minutes)} ／ 予定 ${hours(p.scheduled_minutes)}</div>${(p.shifts || []).map((x) => `<div class="shift"><div class="row"><b>${x.shift_date}　${String(x.scheduled_start || "").slice(0, 5)}〜${String(x.scheduled_end || "").slice(0, 5)}</b><span>${esc(data.stores.find((s) => s.id === x.store_id)?.name || "")}</span></div><div class="muted">${x.status === "completed" ? "確定 " + dt(x.clock_in) + "〜" + dt(x.clock_out) + (x.base_pay != null ? " ／ 基本給概算 " + yen(x.base_pay) : "") : "勤怠未確定"}</div>${x.clock_in_face_attempt_id && x.clock_in_recorded_at ? `<div class="muted">顔確認開始から出勤時刻を採用。保存操作 ${dt(x.clock_in_recorded_at)}（要確認）</div>` : ""}<button class="btn" data-att="${x.id}" style="margin-top:7px">${x.status === "completed" ? "勤怠を修正" : "出退勤を入力"}</button>${x.status === "scheduled" && !x.clock_in ? ` <button class="btn" data-edit="${x.id}">予定を変更</button> <button class="btn" data-cancel="${x.id}">取消</button>` : ""}</div>`).join("")}</article>`,
               )
               .join("") ||
             '<div class="panel muted">対象スタッフがいません</div>';
@@ -448,6 +454,9 @@
         async function load() {
           const version = ++loadVersion;
           $("#exportAttendance").disabled = true;
+          for (const id of ["#actualPay", "#scheduledPay", "#actualHours", "#scheduledHours"])
+            $(id).textContent = "—";
+          $("#newShift").disabled = true;
           $("#list").innerHTML = "";
           $("#dateList").innerHTML = "";
           $("#attendanceAlerts").hidden = true;
@@ -467,11 +476,13 @@
               loadedStores = true;
             }
             $("#staff").innerHTML = data.staff
+              .filter((p) => p.active && (!data.store_id || p.staff_store_assignments.some((a) => a.active && a.store_id === data.store_id)))
               .map(
                 (p) =>
                   `<option value="${p.id}">${esc(p.display_name)}</option>`,
               )
               .join("");
+            $("#newShift").disabled = !$("#staff").options.length;
             $("#msg").textContent = "";
             render();
             renderDates();
@@ -484,7 +495,11 @@
         function openShift() {
           $("#staff").disabled = false;
           $("#shiftStore").disabled = false;
-          if (!data.staff.length) return;
+          if (!$("#staff").options.length) {
+            $("#msg").textContent = "この店舗で勤務予定を追加できるスタッフがいません。";
+            return;
+          }
+          if (data.store_id) $("#shiftStore").value = data.store_id;
           $("#shiftId").value = "";
           $("#date").value = new Date(Date.now() + 9 * 3600000)
             .toISOString()
@@ -517,36 +532,67 @@
           }
         }
         function openAttendance(id) {
-          const x = data.staff
-            .flatMap((p) => p.shifts || [])
-            .find((x) => x.id === id);
-          if (!x) return;
-          $("#attendanceId").value = id;
+          const person = data.staff.find((p) => p.shifts.some((s) => s.id === id));
+          const x = findShift(id);
+          if (!person || !x) return;
+          editingAttendance = { shift: x, person };
+          const store = data.stores.find((s) => s.id === x.store_id)?.name || "";
+          const plan = x.scheduled_start && x.scheduled_end
+            ? "　予定 " + x.scheduled_start.slice(0, 5) + "〜" + x.scheduled_end.slice(0, 5) : "";
+          $("#attendanceContext").textContent = [person.display_name, store, x.shift_date].join("　") + plan;
           $("#reason").value = "";
-          $("#clockIn").value =
-            localInput(x.clock_in) ||
-            x.shift_date + "T" + String(x.scheduled_start).slice(0, 5);
-          $("#clockOut").value =
-            localInput(x.clock_out) ||
-            x.shift_date + "T" + String(x.scheduled_end).slice(0, 5);
+          $("#clockIn").value = localInput(x.clock_in);
+          $("#clockOut").value = localInput(x.clock_out);
           $("#breakMinutes").value = x.break_minutes || 0;
           $("#attendanceMsg").textContent = "";
+          previewAttendance();
           $("#attendanceModal").classList.add("open");
         }
+        function attendanceValues() {
+          const { shift } = editingAttendance;
+          // A minute-precision form must not discard an existing punch's seconds.
+          const stamp = (selector, original) => {
+            const value = $(selector).value;
+            if (!value) throw Error("出勤と退勤の両方を入力してください。");
+            return value === localInput(original) ? original : new Date(value + "+09:00").toISOString();
+          };
+          const clock_in = stamp("#clockIn", shift.clock_in);
+          const clock_out = stamp("#clockOut", shift.clock_out);
+          const elapsed = (Date.parse(clock_out) - Date.parse(clock_in)) / 60000;
+          const raw = $("#breakMinutes").value;
+          const break_minutes = Number(raw);
+          if (elapsed <= 0) throw Error("退勤は出勤より後の時刻にしてください。");
+          if (!raw || !Number.isInteger(break_minutes) || break_minutes < 0 || break_minutes > elapsed)
+            throw Error("休憩は勤務時間内の分数を入力してください。");
+          return { clock_in, clock_out, break_minutes };
+        }
+        function previewAttendance() {
+          try {
+            const v = attendanceValues();
+            const minutes = Math.round((Date.parse(v.clock_out) - Date.parse(v.clock_in)) / 60000) - v.break_minutes;
+            const { shift, person } = editingAttendance;
+            const wage = Number(shift.hourly_wage_snapshot || person.hourly_wage);
+            $("#payPreview").textContent = "実働 " + hours(minutes) + (person.employment_type === "fixed_salary"
+              ? "（固定給）" : "　基本給概算 " + yen(Math.round(minutes * wage / 60)) + "（時給 " + yen(wage) + "）");
+          } catch (e) {
+            $("#payPreview").textContent = e.message;
+          }
+        }
+        for (const field of ["#clockIn", "#clockOut", "#breakMinutes"])
+          $(field).addEventListener("input", previewAttendance);
         async function saveAttendance() {
+          if (!editingAttendance || $("#saveAttendance").disabled) return;
           $("#saveAttendance").disabled = true;
           try {
+            const values = attendanceValues();
+            const reason = $("#reason").value.trim();
+            if (reason.length < 2) throw Error("修正理由を2文字以上で入力してください。");
             await api("POST", {
               action: "attendance_save",
-              shift_id: Number($("#attendanceId").value),
-              expected_updated_at: findShift(Number($("#attendanceId").value))
-                ?.updated_at,
-              reason: $("#reason").value,
-              clock_in: new Date($("#clockIn").value + "+09:00").toISOString(),
-              clock_out: new Date(
-                $("#clockOut").value + "+09:00",
-              ).toISOString(),
-              break_minutes: Number($("#breakMinutes").value),
+              shift_id: editingAttendance.shift.id,
+              expected_updated_at: editingAttendance.shift.updated_at,
+              reason,
+              ...values,
             });
             $("#attendanceModal").classList.remove("open");
             await load();
@@ -665,18 +711,11 @@
               "休憩分",
               "実働分",
               "状態",
+              "適用時給（円）",
+              "基本給概算（円）",
             ],
           ];
           for (const x of rows) {
-            const complete = x.clock_in && x.clock_out;
-            const minutes = complete
-              ? Math.max(
-                  0,
-                  Math.round(
-                    (new Date(x.clock_out) - new Date(x.clock_in)) / 60000,
-                  ) - Number(x.break_minutes || 0),
-                )
-              : "";
             table.push([
               x.shift_date,
               data.stores.find((s) => s.id === x.store_id)?.name || "",
@@ -686,8 +725,10 @@
               localInput(x.clock_in).replace("T", " "),
               localInput(x.clock_out).replace("T", " "),
               x.break_minutes,
-              minutes,
+              x.actual_minutes,
               stateLabel(x),
+              x.effective_hourly_wage,
+              x.base_pay,
             ]);
           }
           const blob = new Blob(
