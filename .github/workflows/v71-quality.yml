@@ -53,5 +53,7 @@ jobs:
         run: node --check kitchen-tablet.js && node scripts/kitchen-omission-test.mjs && node scripts/two-store-checkout-test.mjs
       - name: Check practice clock-in reports
         run: node tests/attendance-arrival-report.mjs
+      - name: Check attendance pay estimates
+        run: node --experimental-strip-types tests/attendance-pay-review.mjs
       - name: Run V71 regression checks
         run: node scripts/qa-v71.mjs
