@@ -84,6 +84,20 @@
     let selected = {};
     let quantity = 1;
     let sending = false;
+    // A scan is a single order opportunity. The URL is removed after a confirmed order.
+    const scanId = crypto.randomUUID();
+    let scanCompleted = false;
+    function finishScan(result) {
+      scanCompleted = true;
+      const clean = new URL(location.href);
+      clean.searchParams.delete('t');
+      history.replaceState(null, '', clean.pathname + clean.search + clean.hash);
+      $('added-notice')?.remove();
+      $('happy-offer').classList.add('hidden');
+      $('tabs').classList.add('hidden');
+      $('cartbar').classList.add('hidden');
+      $('menu').innerHTML = `<div class="card" role="status"><h2>${result.confirmed_by_staff ? '注文状況を確認しました' : 'ご注文ありがとうございます！'}</h2><p>${result.confirmed_by_staff ? '店員が厨房への到着を確認しました。' : `注文番号 #${Machi.escapeHtml(result.order_id || '-')}。厨房へ注文を送信しました。`}</p><p>追加注文は、お席のQRコードをもう一度読み取ってください。</p><p class="desc">お会計はスタッフへお声がけください。</p></div>`;
+    }
     const refillKey = `machi_refill_v71:${seatToken}:${orderChannel}`;
     let refillHistory = [];
     try { refillHistory = CustomerRefill.restore(sessionStorage.getItem(refillKey)); } catch {}
@@ -590,7 +604,7 @@
     }
 
     async function order() {
-      if (!cart.length || sending) return;
+      if (!cart.length || sending || scanCompleted) return;
       if (orderingMessage()) return alert(orderingMessage());
       if (testMode) return showSuccess({ test: true });
       if (!navigator.onLine) return alert('オフラインです。通信が戻ってから注文してください。');
@@ -610,7 +624,7 @@
       button.textContent = '送信中…';
       $('modal').querySelectorAll('button').forEach(control => { control.disabled = true; });
       try {
-        const payload = { token: seatToken, table_id: data.table_id, request_id: requestId, items: cart.map((item) => ({ product_id: item.product_id, quantity: item.quantity, option_ids: item.option_ids })) };
+        const payload = { token: seatToken, table_id: data.table_id, request_id: requestId, scan_id: scanId, items: cart.map((item) => ({ product_id: item.product_id, quantity: item.quantity, option_ids: item.option_ids })) };
         const result = orderChannel === 'staff'
           ? await Machi.api('staff-order-api', { method: 'POST', body: payload })
           : await Machi.api('menu-api', { method: 'POST', token: '', body: payload });
@@ -620,7 +634,8 @@
         cart = [];
         saveCart();
         updateCart();
-        showSuccess(result);
+        if (orderChannel === 'staff') showSuccess(result);
+        else finishScan(result);
       } catch (error) {
         showAmbiguousFailure(error);
       } finally { sending = false; }
@@ -678,6 +693,10 @@
         $('pending-order-notice')?.remove();
         updateCart();
         closeModal();
+        if (received && orderChannel !== 'staff') {
+          finishScan({ confirmed_by_staff: true });
+          return;
+        }
         if (received) {
           $('modal').className = 'modal';
           $('modal').innerHTML = '<div class="sheet"><h2>確認ありがとうございます</h2><p>店員に確認した注文をカートから外しました。追加の注文はメニューから選べます。</p><button id="close-modal" class="order">メニューへ戻る</button></div>';
