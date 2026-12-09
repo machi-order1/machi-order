@@ -26,6 +26,16 @@ async function copyAssets(dir, prefix) {
   }
 }
 await copyAssets(join(root, 'assets'), 'assets')
+// Face recognition models use extensionless shard files. Copy only the reviewed
+// local model bundle, preserving each filename referenced by its manifest.
+async function copyFaceModels(dir, prefix) {
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const relative = join(prefix, entry.name), source = join(dir, entry.name)
+    if (entry.isDirectory()) await copyFaceModels(source, relative)
+    else if (entry.isFile() && (entry.name === 'LICENSE' || entry.name === 'face-api.min.js' || entry.name.endsWith('-weights_manifest.json') || /-shard\d+$/.test(entry.name))) await add(source, relative)
+  }
+}
+await copyFaceModels(join(root, 'vendor/face-api'), 'vendor/face-api')
 await writeFile(join(out, '_headers'), `/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n  X-Frame-Options: SAMEORIGIN\n  Cache-Control: no-cache, no-store, must-revalidate\n`)
 copied.push('_headers')
 if (!copied.includes('index.html') || !copied.includes('login.html')) throw Error('Entry pages missing')
