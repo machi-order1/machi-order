@@ -21,7 +21,7 @@ t=setup();const input=[item(1,1,[3,2]),item(1,2,[2,3]),item(1,1,[4])];const next
 const orderSource=html.slice(html.indexOf('    async function order()'),html.indexOf('    function showSuccess('));
 async function attempt(storageFailure=false) {
  let posts=0,warnings=0;
- const c={cart:[item(1,1)],sending:false,orderingMessage:()=>'',testMode:false,navigator:{onLine:true},localStorage:{getItem:()=>storageFailure?null:'pending',setItem(){throw Error('storage')}},pendingKey:'pending',showPendingWarning:()=>warnings++,confirm:()=>true,orderDestination:()=> '店／席',Machi:{createId:()=> 'test',api:()=>posts++},alert(){}};
+ const c={cart:[item(1,1)],sending:false,scanCompleted:false,orderingMessage:()=>'',testMode:false,navigator:{onLine:true},localStorage:{getItem:()=>storageFailure?null:'pending',setItem(){throw Error('storage')}},pendingKey:'pending',showPendingWarning:()=>warnings++,confirm:()=>true,orderDestination:()=> '店／席',Machi:{createId:()=> 'test',api:()=>posts++},alert(){}};
  vm.createContext(c);vm.runInContext(orderSource,c);await c.order();assert.equal(posts,0);assert.equal(c.sending,false);return warnings;
 }
 assert.equal(await attempt(),1);assert.equal(await attempt(true),0);

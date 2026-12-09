@@ -29,7 +29,7 @@ Deno.serve(async (req: Request) => {
       const start = new Date(`${today}T00:00:00+09:00`).toISOString()
       const history = url.searchParams.get('scope') === 'history'
       let query = sb.from('orders')
-        .select('id,status,total,ordered_at,customer_note,entry_channel,order_channel_code,external_order_ref,dining_tables(name,table_number,seat_code,seat_type),takeout_order_details(customer_name,phone,pickup_at,pickup_status),order_items(id,product_name_snapshot,quantity,unit_price,customer_note,order_item_options(option_name_snapshot,price_delta))')
+        .select('id,status,total,ordered_at,customer_note,entry_channel,order_channel_code,external_order_ref,check_group_id,guest_count,dining_tables(name,table_number,seat_code,seat_type),takeout_order_details(customer_name,phone,pickup_at,pickup_status),order_items(id,product_name_snapshot,quantity,unit_price,customer_note,order_item_options(option_name_snapshot,price_delta))')
         .eq('store_id', storeId).in('status', ['new', 'cooking'])
       query = history ? query.lt('ordered_at', start) : query.gte('ordered_at', start)
       const { data, error } = await query.order('ordered_at', { ascending: !history }).limit(100)

@@ -51,11 +51,20 @@
   <div id="cartbar" class="cart hidden"><b id="sum"></b><button id="open-cart" class="tab">カートを見る</button></div>
   <div id="modal" class="hidden"></div>
 
+  <script src="/assets/vendor/qrcode.js"></script>
+
   <script>
   (() => {
     'use strict';
     const q = new URLSearchParams(location.search);
     const seatToken = q.get('t') || '';
+    const groupStorageKey = `machi_guest_group:${seatToken}`;
+    const sharedGroup = q.get('g') || '';
+    const validUuid = value => /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+    let previousGroup = '';
+    try { previousGroup = sessionStorage.getItem(groupStorageKey) || ''; } catch {}
+    let groupToken = validUuid(sharedGroup) ? sharedGroup : validUuid(previousGroup) ? previousGroup : crypto.randomUUID();
+    let guestCount = 1;
     const alcoholPinKey = `machi_alcohol_pin_v71:${seatToken}`;
     let alcoholPinned = false;
     try { alcoholPinned = sessionStorage.getItem(alcoholPinKey) === '1'; } catch {}
@@ -91,13 +100,19 @@
       scanCompleted = true;
       const clean = new URL(location.href);
       clean.searchParams.delete('t');
+      clean.searchParams.delete('g');
       try { history.replaceState(null, '', clean.pathname + clean.search + clean.hash); } catch {}
       closeModal();
       $('added-notice')?.remove();
       $('happy-offer').classList.add('hidden');
       $('tabs').classList.add('hidden');
       $('cartbar').classList.add('hidden');
-      $('menu').innerHTML = `<div class="card" role="status"><h2>${result.confirmed_by_staff ? '注文状況を確認しました' : 'ご注文ありがとうございます！'}</h2><p>${result.confirmed_by_staff ? '店員が厨房への到着を確認しました。' : `注文番号 #${Machi.escapeHtml(result.order_id || '-')}。厨房へ注文を送信しました。`}</p><p>追加注文は、お席のQRコードをもう一度読み取ってください。</p><p class="desc">お会計はスタッフへお声がけください。</p></div>`;
+      $('menu').innerHTML = `<div class="card" role="status"><h2>${result.confirmed_by_staff ? '注文状況を確認しました' : 'ご注文ありがとうございます！'}</h2><p>${result.confirmed_by_staff ? '店員が厨房への到着を確認しました。' : `注文番号 #${Machi.escapeHtml(result.order_id || '-')}。厨房へ注文を送信しました。`}</p><p>この組の追加注文は席のQRコードをもう一度読み取ってください。</p><p class="desc">お会計はスタッフへお声がけください。別の端末で一緒に注文する場合だけ、下のQRを共有してください。</p><div id="group-share-qr" style="display:flex;justify-content:center;margin:16px"></div><button type="button" id="copy-group-link" class="choice">同じ組の注文リンクをコピー</button></div>`;
+      const link = new URL(location.pathname,location.origin);
+      link.searchParams.set('t',seatToken);
+      link.searchParams.set('g',groupToken);
+      new QRCode($('group-share-qr'), { text:link.toString(), width:160, height:160 });
+      $('copy-group-link').onclick = async () => { try { await navigator.clipboard.writeText(link.toString()); alert('同じ組の注文リンクをコピーしました'); } catch { alert('QRコードを別のスマホで読み取ってください'); } };
     }
     const refillKey = `machi_refill_v71:${seatToken}:${orderChannel}`;
     let refillHistory = [];
@@ -183,7 +198,19 @@
 
     async function load() {
       if (!seatToken) throw new Error('席のQRコードから開いてください。');
-      data = await Machi.api('menu-api', { params: { t: seatToken }, token: '' });
+      data = await Machi.api('menu-api', { params: { t: seatToken, g: groupToken }, token: '' });
+      if (data.group?.status === 'paid') {
+        groupToken = crypto.randomUUID();
+        try { sessionStorage.removeItem(groupStorageKey); } catch {}
+        data = await Machi.api('menu-api', { params: { t: seatToken, g: groupToken }, token: '' });
+      } else if (!validUuid(sharedGroup) && previousGroup && data.group?.status === 'open') {
+        if (!confirm('この端末には前の組の注文が残っています。\n同じ組の追加注文なら「OK」、次のお客様なら「キャンセル」を押してください。')) {
+          groupToken = crypto.randomUUID();
+          try { sessionStorage.removeItem(groupStorageKey); } catch {}
+          data = await Machi.api('menu-api', { params: { t: seatToken, g: groupToken }, token: '' });
+        }
+      }
+      guestCount = data.group?.guest_count || 1;
       $('brand').textContent = data.brand || '博多油そば151';
       $('place').textContent = `${data.store || Machi.store().name} ／ 席 ${data.table || '-'} ／ ${(data.products || []).length}商品`;
       renderMenu();
@@ -204,11 +231,14 @@
       renderHappyOffer();
       const stopped = orderingMessage();
       const orderingNotice = stopped ? `<div class="notice danger"><b>${data.ordering?.enabled === false ? 'ただいま注文受付を停止中です' : 'ただいま営業時間外です'}</b><br>${Machi.escapeHtml(stopped)}</div>` : '';
-      $('menu').innerHTML = orderingNotice + displayCategories().map((category, index) => {
+      const people = `<div class="card" style="padding:16px;margin-bottom:14px"><b>この組の利用人数：<span id="guest-count">${guestCount}</span>名</b><p class="desc">カウンターは1名のままでOK。テーブルの人数が違う時だけ変更してください。別の組の注文とは自動で合算しません。</p>${data.group ? '<p class="desc">注文済みの組の人数は変更できません。</p>' : '<div class="qtyrow"><button type="button" class="mini" id="guest-minus" aria-label="人数を減らす">−</button><button type="button" class="mini" id="guest-plus" aria-label="人数を増やす">＋</button></div>'}</div>`;
+      $('menu').innerHTML = orderingNotice + people + displayCategories().map((category, index) => {
         const products = categoryProducts(category);
         return `<section id="c${Number(category.id)}" class="${Number(category.id) === recommendedCategoryId ? 'recommend-section' : ''}">${index === 1 ? '<div class="regular-menu-heading">通常メニュー</div>' : ''}<h2>${Machi.escapeHtml(category.name)}</h2>${Number(category.id) === recommendedCategoryId ? '<p class="recommend-caption">迷ったときの4品</p>' + products.map(recommendationCard).join('') : products.map(productCard).join('')}</section>`;
       }).join('');
       document.querySelectorAll('[data-cat]').forEach((button) => button.onclick = () => goCategory(Number(button.dataset.cat)));
+      if ($('guest-minus')) $('guest-minus').onclick = () => { guestCount = Math.max(1,guestCount-1); $('guest-count').textContent = guestCount; };
+      if ($('guest-plus')) $('guest-plus').onclick = () => { guestCount = Math.min(20,guestCount+1); $('guest-count').textContent = guestCount; };
       document.querySelectorAll('[data-product]').forEach((element) => element.onclick = () => pick(Number(element.dataset.product)));
       observeSections();
     }
@@ -625,13 +655,14 @@
       button.textContent = '送信中…';
       $('modal').querySelectorAll('button').forEach(control => { control.disabled = true; });
       try {
-        const payload = { token: seatToken, table_id: data.table_id, request_id: requestId, scan_id: scanId, items: cart.map((item) => ({ product_id: item.product_id, quantity: item.quantity, option_ids: item.option_ids })) };
+        const payload = { token: seatToken, table_id: data.table_id, request_id: requestId, scan_id: scanId, group_token: groupToken, guest_count: guestCount, items: cart.map((item) => ({ product_id: item.product_id, quantity: item.quantity, option_ids: item.option_ids })) };
         const result = orderChannel === 'staff'
           ? await Machi.api('staff-order-api', { method: 'POST', body: payload })
           : await Machi.api('menu-api', { method: 'POST', token: '', body: payload });
         rememberOrderedItems(orderedItems);
         pinAlcoholAfterOrder(cart);
         localStorage.removeItem(pendingKey);
+        if (orderChannel !== 'staff') { try { sessionStorage.setItem(groupStorageKey,groupToken); } catch {} }
         cart = [];
         saveCart();
         updateCart();

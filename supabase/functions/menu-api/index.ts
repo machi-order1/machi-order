@@ -26,6 +26,11 @@ Deno.serve(async (req: Request) => {
     const store: any = (table as any).stores
 
     if (req.method === 'GET') {
+      const groupToken = url.searchParams.get('g') || ''
+      const groupResult = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(groupToken)
+        ? await sb.from('check_groups').select('id,status,guest_count').eq('join_token', groupToken).eq('table_id', table.id).maybeSingle()
+        : { data: null, error: null }
+      if (groupResult.error) throw groupResult.error
       const [categoryResult, productResult, settingsResult, periodResult] = await Promise.all([
         sb.from('categories').select('id,name,parent_id,sort_order').eq('brand_id', store.brand_id).order('sort_order'),
         sb.from('products').select('id,name,description,base_price,category_id,unit_label,sort_order,image_url').eq('brand_id', store.brand_id).eq('active', true).eq('customer_visible', true).order('sort_order'),
@@ -74,6 +79,7 @@ Deno.serve(async (req: Request) => {
         store: store.name,
         table_id: table.id,
         table: table.name,
+        group: groupResult.data ? { id: groupResult.data.id, status: groupResult.data.status, guest_count: groupResult.data.guest_count } : null,
         ordering: {
           enabled: orderingEnabled,
           is_open: Boolean(activePeriod),
@@ -98,19 +104,23 @@ Deno.serve(async (req: Request) => {
       }))
       const requestId = String(body.request_id || '').replace(/^customer-/, '')
       const scanId = String(body.scan_id || '')
+      const groupToken = String(body.group_token || '')
+      const guestCount = Number(body.guest_count)
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)) return out({ error: '注文識別番号が無効です' }, 400)
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(scanId)) return out({ error: 'QRコードを再読み取りしてください' }, 400)
-      const { data, error } = await sb.rpc('place_customer_order_once_per_scan', { p_qr_token: token, p_items: normalized, p_client_order_key: requestId, p_scan_id: scanId })
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(groupToken) || !Number.isInteger(guestCount) || guestCount < 1 || guestCount > 20) return out({ error: '組番号または利用人数が正しくありません' }, 400)
+      const { data, error } = await sb.rpc('place_customer_order_in_group', { p_qr_token: token, p_items: normalized, p_client_order_key: requestId, p_scan_id: scanId, p_group_token: groupToken, p_guest_count: guestCount })
       if (error) {
         const message = String(error.message || '')
         if (message.includes('QRコードを再読み取り')) return out({ error: '追加注文は席のQRコードを再読み取りしてください' }, 409)
+        if (message.includes('組の注文受付は終了') || message.includes('別の席の組番号')) return out({ error: message }, 409)
         if (message.includes('営業時間外')) return out({ error: '現在は営業時間外です' }, 409)
         if (message.includes('注文受付を停止')) return out({ error: '現在、注文受付を一時停止しています' }, 409)
         if (message.includes('売り切れ') || message.includes('販売停止') || message.includes('現在注文できません')) return out({ error: '売り切れ・販売停止の商品が含まれています' }, 409)
         if (message.includes('オプション') || message.includes('選択') || message.includes('商品')) return out({ error: message }, 400)
         throw error
       }
-      return out({ ok: true, order_id: data.order_id, total: data.total, duplicate: Boolean(data.duplicate), message: 'ご注文を受け付けました' }, 201)
+      return out({ ok: true, order_id: data.order_id, group_id: data.group_id, guest_count: data.guest_count, total: data.total, duplicate: Boolean(data.duplicate), message: 'ご注文を受け付けました' }, 201)
     }
     return out({ error: 'Method not allowed' }, 405)
   } catch (error) {
