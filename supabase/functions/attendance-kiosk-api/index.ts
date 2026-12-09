@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.95.0";
 import { managerRequests, staffRequests } from "./requests.ts";
 import { faceAction } from "./faces.ts";
+import { submitArrivalReport, manageArrivalReports } from "./arrival-reports.ts";
 import { trialAttendance } from "./trial.ts";
 import { effectiveClockIn } from "./clock-in-time.js";
 
@@ -131,6 +132,7 @@ Deno.serve(async (req: Request) => {
       if (!ids.length)
         return out({
           store_id: device.store_id,
+          device_id: device.id,
           device_name: device.device_name,
           staff: [],
         });
@@ -147,6 +149,7 @@ Deno.serve(async (req: Request) => {
       const ready = new Set((credentials || []).map((x: any) => x.staff_id));
       return out({
         store_id: device.store_id,
+        device_id: device.id,
         device_name: device.device_name,
         staff: (staff || []).filter((x: any) => ready.has(x.id)),
       });
@@ -157,12 +160,16 @@ Deno.serve(async (req: Request) => {
     const trialPunch = ["trial_status", "trial_clock_in", "trial_break_start", "trial_break_end", "trial_clock_out"].includes(requestedAction);
     if (b.trial === true && !trialPunch) return out({ error: "試験打刻の画面を開き直してください" }, 409);
     const action = trialPunch ? requestedAction.slice(6) : requestedAction;
-    if (action === "trial_history" || action === "face_attempts") {
+    if (["trial_history", "face_attempts", "arrival_report_list", "arrival_report_review"].includes(action)) {
       if (!manager) return out({ error: "店長ログインが必要です" }, 401);
       const {data: memberships, error: membershipError} = await sb.from("store_memberships")
         .select("store_id").eq("user_id", manager.user.id).eq("active", true).in("role", ["owner","admin","manager"]);
       if (membershipError) throw membershipError;
       const allowedIds = (memberships || []).map((m: any) => m.store_id);
+      if (action === "arrival_report_list" || action === "arrival_report_review") {
+        const result = await manageArrivalReports(sb, b, manager.user.id, allowedIds);
+        return out(result.body, result.status);
+      }
       if (action === "trial_history") {
         const {data, error} = await sb.from("attendance_trial_punches")
           .select("action,method,started_at,effective_at,recorded_at,needs_review,staff_roster(display_name),stores(name)")
@@ -260,6 +267,10 @@ Deno.serve(async (req: Request) => {
     }
 
     if (!device) return out({ error: "この端末は未登録です" }, 401);
+    if (action === "arrival_report_submit") {
+      const result = await submitArrivalReport(sb, b, device);
+      return out(result.body, result.status);
+    }
     if (["face_begin", "face_identify", "face_fallback"].includes(action)) {
       const result = await faceAction(sb, b, device);
       const { status, ...body } = result;
