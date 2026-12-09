@@ -24,7 +24,7 @@ async function fixture(mode='match') {
     const reply=(body,status=200)=>({ok:status<400,status,json:async()=>body});
     if(options.method==='GET')return reply({device_name:'テスト端末',staff:[{id:1,display_name:'試験スタッフ'}]});
     if(b.action==='face_begin')return reply({attempt_id:'attempt',started_at:new Date().toISOString()});
-    if(b.action==='face_identify')return reply({ok:true,person:['no-match','manual'].includes(mode)?null:{id:1,display_name:'試験スタッフ'}});
+    if(b.action==='face_identify')return reply({ok:true,person:['no-match','manual','refresh-failed'].includes(mode)?null:{id:1,display_name:'試験スタッフ'}});
     if(b.action==='status'){
       statuses++;if(mode==='refresh-failed'&&statuses>1)return reply({error:'現在状態取得エラー'},503);
       return reply({person:{id:1,display_name:'試験スタッフ'},current:{working:false,on_break:false},shifts:[]});
@@ -65,7 +65,7 @@ for (const mode of ['match','no-match','slow','denied']) {
     if(mode==='slow')assert.equal(f.$('face-video').srcObject,null);
   } finally {f.dom.window.close();}
 }
-const f=await fixture('manual');
+const f=await fixture('refresh-failed');
 try {
   await until(()=>f.$('face-message').textContent.includes('下から'));
   f.w.document.querySelector('.person').click();f.$('pin').value='1234';f.$('open').click();
