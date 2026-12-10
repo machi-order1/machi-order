@@ -85,14 +85,13 @@ expect('長浜店の厨房アプリ名を固定', kitchenManifest.includes('151 
 expect('白木原店は専用アプリで誤表示を防止', shirakibaruManifest.includes('151 厨房・白木原店') && shirakibaruKitchen.includes("/kitchen.html?store=shirakibaru") && uiConfig.includes("store_id=2"));
 expect('厨房アプリ選択画面で店舗を明示', kitchenApps.includes('長浜店の注文だけを表示') && kitchenApps.includes('白木原店の注文だけを表示'));
 expect('厨房画面から5分端末テストを実行', kitchen.includes('厨房タブレット 5分テスト') && kitchen.includes('test-sound') && kitchen.includes('test-refresh'));
-expect('勤怠打刻は保存済みログインを使用', timeClock.includes('machi_access_token') && !timeClock.includes('ログイントークン'));
-expect('出勤・休憩・退勤を状態別に操作', timeClock.includes("act('clock_in')") && timeClock.includes("act('break_start')") && timeClock.includes("act('break_end')") && timeClock.includes("act('clock_out')"));
-expect('勤怠APIは二重打刻と休憩中退勤を防止', workforceApi.includes('すでに出勤中です') && workforceApi.includes('休憩終了を押してから退勤してください'));
+expect('旧打刻画面は店舗端末用画面に移動', timeClock.includes('location.replace("/attendance-kiosk.html")'));
+expect('個人スマホの勤怠APIは打刻を受け付けない', workforceApi.includes("['clock_in','break_start','break_end','clock_out'].includes(b.action)") && workforceApi.includes('登録済みの店舗タブレットで行ってください'));
 expect('オーナー・管理者・店長がシフトを管理', workforceApi.includes("managerRoles=['owner','admin','manager']") && workforceApi.includes('isManager'));
 expect('代打確定の変更履歴を二重登録しない', (workforceApi.match(/change_type:'create',after_data:shift/g) || []).length === 1 && !workforceApi.includes('data:orig'));
 expect('シフト日付検証は数字を正しく受け付ける', workforceApi.includes('/^\\d{4}-\\d{2}-\\d{2}$/') && !workforceApi.includes('/^\\\\d{4}'));
 expect('マイシフトは手入力トークンを廃止', myShifts.includes('machi_access_token') && !myShifts.includes('ログイントークン'));
-expect('スタッフ画面から勤怠打刻へ移動', uiConfig.includes("link.href='/attendance-kiosk.html?mode=trial'"));
+expect('スタッフ画面から勤怠打刻へ移動', uiConfig.includes("link.href='/attendance-kiosk.html'"));
 expect('勤怠・シフトをオフラインキャッシュ対象に追加', /machi-order-v71-\d+/.test(worker) && worker.includes("'/time-clock.html'") && worker.includes("'/my-shifts.html'") && worker.includes("'/shift-builder.html'"));
 expect('日次締めは保存済みログインを使用', closing.includes('machi_access_token') && !closing.includes('アクセストークン'));
 expect('閉店チェック完了前は締め不可', closing.includes('checksDone()') && closing.includes('data-close-check'));

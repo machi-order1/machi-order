@@ -3,7 +3,6 @@ import { managerRequests, staffRequests } from "./requests.ts";
 import { faceAction } from "./faces.ts";
 import { submitArrivalReport, manageArrivalReports } from "./arrival-reports.ts";
 import { trialAttendance } from "./trial.ts";
-import { effectiveClockIn } from "./clock-in-time.js";
 
 const H = {
   "Access-Control-Allow-Origin": "*",
@@ -59,14 +58,13 @@ Deno.serve(async (req: Request) => {
         data: { user },
       } = await uc.auth.getUser();
       if (user) {
-        const { data: m } = await sb
+        const { data: memberships } = await sb
           .from("store_memberships")
           .select("store_id,role")
           .eq("user_id", user.id)
           .eq("active", true)
-          .in("role", ["manager", "owner", "admin"])
-          .limit(1)
-          .maybeSingle();
+          .in("role", ["manager", "owner", "admin"]);
+        const m = memberships?.[0];
         if (m) {
           const { data: s } = await sb
             .from("stores")
@@ -89,9 +87,11 @@ Deno.serve(async (req: Request) => {
               "brand_id",
               (brands || []).map((x: any) => x.id),
             );
-          manager = { user, stores: stores || [] };
+          const companyStores = stores || [];
+          const companyAdmin = memberships.some((role: any) => ["owner","admin"].includes(role.role) && companyStores.some((s: any) => s.id === role.store_id));
+          manager = { user, stores: companyStores.filter((s: any) => companyAdmin || memberships.some((role: any) => role.store_id === s.id)) };
           companyId = b!.company_id;
-          companyStoreIds = (stores || []).map((x: any) => x.id);
+          companyStoreIds = manager.stores.map((x: any) => x.id);
         }
       }
     }
@@ -247,6 +247,11 @@ Deno.serve(async (req: Request) => {
         .eq("company_id", companyId)
         .eq("active", true)
         .maybeSingle();
+      const { data: assignments, error: assignmentError } = await sb.from("staff_store_assignments")
+        .select("store_id").eq("staff_id",staffId).eq("active",true);
+      if (assignmentError) throw assignmentError;
+      if (!assignments?.length || assignments.some((a: any) => !companyStoreIds.includes(a.store_id)))
+        return out({error:"このスタッフの暗証番号を変更する権限がありません"},403);
       if (!person || !/^[0-9]{4,8}$/.test(pin))
         return out({ error: "スタッフ・暗証番号を確認してください" }, 400);
       const { error } = await sb.rpc("set_staff_kiosk_pin", {
@@ -280,8 +285,6 @@ Deno.serve(async (req: Request) => {
       pin = String(b.pin || ""),
       faceMode = !!b.attempt_id && !pin &&
         ["status", "clock_in", "break_start", "break_end", "clock_out"].includes(action);
-    if (faceMode && !trialPunch)
-      return out({ error: "顔打刻の試験画面を開き直してください。本番打刻は名前と暗証番号で行えます" }, 409);
     if (faceMode) {
       // The database checks and consumes the match atomically when saving a practice punch.
       if (action === "status") {
@@ -368,181 +371,13 @@ Deno.serve(async (req: Request) => {
         shifts: shifts || [],
       });
     }
-    if (action === "clock_in") {
-      if (current) return out({ error: "すでに出勤中です" }, 409);
-      const now = new Date();
-      // PIN is the fallback when face recognition fails or takes too long.
-      // Use only a server-created, PIN-verified attempt from the same device.
-      let verifiedFaceStart: string | null = null;
-      let verifiedFaceAttemptId: string | null = null;
-      if (pin && b.attempt_id) {
-        const { data: tried, error: te } = await sb.from("attendance_face_attempts")
-          .select("id,started_at").eq("id", String(b.attempt_id))
-          .eq("device_id", device.id).eq("store_id", device.store_id)
-          .eq("verified_staff_id", staffId).maybeSingle();
-        if (te) throw te;
-        if (tried) {
-          verifiedFaceStart = tried.started_at;
-          verifiedFaceAttemptId = tried.id;
-        }
-      }
-      const clockInAt = effectiveClockIn(now, verifiedFaceStart);
-      const faceAttemptForShift = clockInAt !== now ? verifiedFaceAttemptId : null;
-      const recordedAt = now.toISOString(),
-        { data: scheduled } = await sb
-          .from("work_shifts")
-          .select("*")
-          .eq("store_id", storeId)
-          .eq("roster_staff_id", staffId)
-          .eq("shift_date", today)
-          .eq("status", "scheduled")
-          .order("scheduled_start")
-          .limit(1)
-          .maybeSingle();
-      if (scheduled) {
-        const { data, error } = await sb
-          .from("work_shifts")
-          .update({
-            clock_in: clockInAt.toISOString(),
-            clock_in_recorded_at: recordedAt,
-            clock_in_face_attempt_id: faceAttemptForShift,
-            status: "working",
-            hourly_wage_snapshot:
-              scheduled.hourly_wage_snapshot || person.hourly_wage,
-            updated_at: now.toISOString(),
-          })
-          .eq("id", scheduled.id)
-          .eq("status", "scheduled")
-          .select()
-          .maybeSingle();
-        if (error) throw error;
-        if (!data) return out({ error: "別端末で出勤処理されました" }, 409);
-        return out({ ok: true, shift: data });
-      }
-      const local = now
-          .toLocaleTimeString("ja-JP", {
-            timeZone: "Asia/Tokyo",
-            hour12: false,
-          })
-          .slice(0, 5),
-        { data, error } = await sb
-          .from("work_shifts")
-          .insert({
-            store_id: storeId,
-            roster_staff_id: staffId,
-            user_id: person.auth_user_id,
-            shift_date: today,
-            scheduled_start: local,
-            clock_in: clockInAt.toISOString(),
-            clock_in_recorded_at: recordedAt,
-            clock_in_face_attempt_id: faceAttemptForShift,
-            status: "working",
-            hourly_wage_snapshot: person.hourly_wage,
-            note: "店舗端末から予定外出勤",
-          })
-          .select()
-          .single();
-      if (error) throw error;
-      return out({ ok: true, shift: data });
-    }
-    if (action === "break_start") {
-      if (!current) return out({ error: "先に出勤してください" }, 400);
-      const { data: open } = await sb
-        .from("work_breaks")
-        .select("id")
-        .eq("shift_id", current.id)
-        .is("ended_at", null)
-        .maybeSingle();
-      if (open) return out({ error: "すでに休憩中です" }, 409);
-      const { data, error } = await sb
-        .from("work_breaks")
-        .insert({
-          shift_id: current.id,
-          store_id: storeId,
-          roster_staff_id: staffId,
-          user_id: person.auth_user_id,
-        })
-        .select()
-        .single();
-      if (error) throw error;
-      return out({ ok: true, break: data });
-    }
-    if (action === "break_end") {
-      if (!current) return out({ error: "出勤中ではありません" }, 400);
-      const { data: br } = await sb
-        .from("work_breaks")
-        .select("*")
-        .eq("shift_id", current.id)
-        .is("ended_at", null)
-        .maybeSingle();
-      if (!br) return out({ error: "休憩中ではありません" }, 400);
-      const ended = new Date(),
-        minutes = Math.max(
-          0,
-          Math.round(
-            (ended.getTime() - new Date(br.started_at).getTime()) / 60000,
-          ),
-        ),
-        { data, error } = await sb
-          .from("work_breaks")
-          .update({ ended_at: ended.toISOString(), minutes })
-          .eq("id", br.id)
-          .is("ended_at", null)
-          .select()
-          .maybeSingle();
-      if (error) throw error;
-      if (!data) return out({ error: "別端末で休憩終了されました" }, 409);
-      const { data: all } = await sb
-          .from("work_breaks")
-          .select("minutes")
-          .eq("shift_id", current.id)
-          .not("ended_at", "is", null),
-        total = (all || []).reduce(
-          (n: number, x: any) => n + Number(x.minutes || 0),
-          0,
-        );
-      await sb
-        .from("work_shifts")
-        .update({ break_minutes: total, updated_at: ended.toISOString() })
-        .eq("id", current.id);
-      return out({ ok: true, break_minutes: total });
-    }
-    if (action === "clock_out") {
-      if (!current) return out({ error: "出勤中ではありません" }, 400);
-      const { data: open } = await sb
-        .from("work_breaks")
-        .select("id")
-        .eq("shift_id", current.id)
-        .is("ended_at", null)
-        .maybeSingle();
-      if (open)
-        return out({ error: "休憩終了を押してから退勤してください" }, 409);
-      const ended = new Date(),
-        minutes = Math.max(
-          0,
-          (ended.getTime() - new Date(current.clock_in).getTime()) / 60000 -
-            Number(current.break_minutes || 0),
-        ),
-        labor = Math.round(
-          (minutes / 60) *
-            Number(current.hourly_wage_snapshot || person.hourly_wage),
-        ),
-        { data, error } = await sb
-          .from("work_shifts")
-          .update({
-            clock_out: ended.toISOString(),
-            labor_cost: labor,
-            status: "completed",
-            updated_at: ended.toISOString(),
-          })
-          .eq("id", current.id)
-          .eq("status", "working")
-          .is("clock_out", null)
-          .select()
-          .maybeSingle();
-      if (error) throw error;
-      if (!data) return out({ error: "別端末で退勤処理されました" }, 409);
-      return out({ ok: true, shift: data });
+    if (["clock_in","break_start","break_end","clock_out"].includes(action)) {
+      const {data: receipt,error} = await sb.rpc("record_kiosk_attendance", {
+        p_device:device.id, p_staff:staffId, p_action:action, p_request:b.request_id || crypto.randomUUID(),
+        p_attempt:b.attempt_id || null, p_method:faceMode ? "face" : "pin",
+      });
+      if (error) return out({error:error.message},409);
+      return out({ok:true,effective_at:receipt.effective_at,recorded_at:receipt.recorded_at});
     }
     return out({ error: "未対応の操作です" }, 400);
   } catch (e) {
