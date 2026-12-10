@@ -222,6 +222,9 @@
       <section class="panel" aria-labelledby="storeTotalsTitle"><h2 id="storeTotalsTitle">店舗別の月間人件費</h2>
         <div class="sl-scroll"><table class="sl-table"><thead><tr><th>店舗</th><th>対象人数</th><th>実働</th><th>基本給見込み</th><th>発行済</th><th>総支給額</th><th>会社負担分</th><th>発行分の人件費</th></tr></thead><tbody id="storeTotals"></tbody></table></div>
         <p class="muted">発行分の人件費は、発行済みの給与明細の総支給額と会社負担分の合計です。未発行分は基本給見込みで確認できます。</p></section>
+      <details class="panel" id="slHistory"><summary><b>過去5年の店舗別人件費を一覧で見る</b></summary>
+        <p class="muted">各月の発行済み人件費を比較できます。「—」は明細の発行記録がない月です。年月を押すと勤務内訳が開きます。</p>
+        <p id="slHistoryMsg" role="status"></p><div class="sl-scroll"><table class="sl-table"><thead id="slHistoryHead"></thead><tbody id="slHistoryRows"></tbody></table></div></details>
       <h2 class="history-heading" id="historyTitle" aria-live="polite"></h2>
       <p id="coverage" class="muted" role="status"></p>
       <section class="summary">
@@ -388,6 +391,39 @@
           $("#exportAttendance + p").textContent = "見本では勤務明細を画面で確認できます。";
           $("#attendanceContext + p").textContent = "登録された出退勤時刻と休憩を確認できます。";
         }
+        let historyCache=null,historyLoading=false;
+        async function showHistory() {
+          if(!$("#slHistory").open || historyLoading || historyCache)return;
+          historyLoading=true;$("#slHistoryMsg").textContent="読み込み中…";
+          try{
+            let stores,rows;
+            if(preview){
+              stores=window.payrollExample(0,currentMonth,currentMonth,1).stores;
+              rows=historyMonths.flatMap(m=>window.payrollExample(0,m,currentMonth,Number(todayJst.slice(8))).slips.map(s=>({
+                store_id:s.store_id,pay_month:s.pay_month,gross:s.statement.gross,employer:s.statement.employer})));
+            }else{
+              const resp=await fetch(API+"?view=store-history",{headers:{Authorization:"Bearer "+tok()},cache:"no-store"});
+              const out=await resp.json();
+              if(!resp.ok)throw Error(out.error||"一覧を取得できませんでした");
+              ({stores,rows}=out);
+            }
+            const costs=new Map(rows.map(r=>[r.pay_month.slice(0,7)+"/"+r.store_id,Number(r.gross)+Number(r.employer)]));
+            $("#slHistoryHead").innerHTML="<tr><th>給与月</th>"+stores.map(s=>"<th>"+esc(s.name)+"</th>").join("")+"<th>合計</th></tr>";
+            $("#slHistoryRows").innerHTML=historyMonths.map(m=>{
+              const values=stores.map(s=>costs.get(m+"/"+s.id));
+              return '<tr><td><button class="btn" data-history="'+m+'">'+monthLabel(m)+'</button></td>'+values.map(v=>'<td>'+(v==null?'—':yen(v))+'</td>').join("")+
+                '<td>'+(values.every(v=>v==null)?'—':yen(values.reduce((n,v)=>n+(v||0),0)))+'</td></tr>';
+            }).join("");
+            $("#slHistoryMsg").textContent="";historyCache=true;
+          }catch(err){$("#slHistoryMsg").textContent=err.message}finally{historyLoading=false}
+        }
+        $("#slHistory").ontoggle=showHistory;
+        $("#slHistoryRows").onclick=e=>{
+          const b=e.target.closest("[data-history]");if(!b)return;
+          $("#month").value=b.dataset.history;$("#store").value="";$("#person").value="";$("#slHistory").open=false;
+          load().then(()=>$("#storeTotalsTitle").scrollIntoView({block:"start"}));
+        };
+        async function refreshIssued(){historyCache=null;await load();await showHistory()}
         async function api(method = "GET", body) {
           if (preview) {
             if (method !== "GET") throw Error("これは閲覧用の見本です。");
@@ -554,7 +590,7 @@
               ${details || '<p class="muted">勤務記録なし</p>'}</article>`;
           }).join("");
           document.querySelectorAll("[data-slip-person]").forEach(b=>b.onclick=()=>MachiPayManager.open(
-            data.staff.find(p=>p.id===Number(b.dataset.slipPerson)),data.stores.find(s=>s.id===Number(b.dataset.slipStore)),data,preview,api,load));
+            data.staff.find(p=>p.id===Number(b.dataset.slipPerson)),data.stores.find(s=>s.id===Number(b.dataset.slipStore)),data,preview,api,refreshIssued));
           document
             .querySelectorAll("[data-att]")
             .forEach(

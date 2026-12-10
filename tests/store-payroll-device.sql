@@ -31,6 +31,9 @@ begin
   if (snapshot->>'net')::int<>4725 or (snapshot->>'employer')::int<>150 or (snapshot->>'minutes')::int<>210 then raise exception 'statement calculation failed'; end if;
   perform public.issue_store_payslip(actor,staff,store,m,current_date,'[]',4025,1,'訂正テスト');
   if (select count(*) from public.staff_store_payslips where staff_id=staff)<>2 then raise exception 'revision missing'; end if;
+  if not exists(select 1 from public.monthly_store_payslip_history(array[store],m) where pay_month=m and gross>=4025)
+    then raise exception 'latest issued wages missing from store history'; end if;
+  if exists(select 1 from public.monthly_store_payslip_history(array[]::bigint[],m)) then raise exception 'invalid history scope'; end if;
   begin
     perform public.issue_store_payslip(gen_random_uuid(),staff,store,m,current_date,'[]',4025,2,'QA');
     raise exception using errcode='XX000',message='missing manager restriction';

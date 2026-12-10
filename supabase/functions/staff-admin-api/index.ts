@@ -5,6 +5,7 @@ const H = {
   "Access-Control-Allow-Headers": "authorization,content-type,apikey",
   "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
   "Content-Type": "application/json; charset=utf-8",
+  "Cache-Control": "no-store",
 };
 const out = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: H });
@@ -50,14 +51,18 @@ Deno.serve(async (req: Request) => {
       .from("brands")
       .select("id")
       .eq("company_id", companyId);
-    const { data: stores } = await sb
+    const { data: companyStores } = await sb
       .from("stores")
       .select("id,name,brand_id")
       .in(
         "brand_id",
         (companyBrands || []).map((x: any) => x.id),
       );
-    const storeIds = (stores || []).map((x: any) => x.id);
+    const companyAdmin = permitted.some((m: any) => ["owner","admin"].includes(m.role) &&
+      companyStores?.some((s: any) => s.id === m.store_id));
+    const stores = (companyStores || []).filter((s: any) => companyAdmin || permitted.some((m: any) => m.store_id === s.id));
+    const storeIds = stores.map((s: any) => s.id);
+    const manages = (rows: any[]) => companyAdmin || (rows.length>0 && rows.every(a => storeIds.includes(a.store_id) && a.role === "staff"));
     if (!storeIds.length) return out({ error: "店舗情報がありません" }, 403);
 
     if (req.method === "GET") {
@@ -68,7 +73,8 @@ Deno.serve(async (req: Request) => {
         .order("active", { ascending: false })
         .order("display_name");
       if (error) throw error;
-      const ids = (staff || []).map((x: any) => x.id);
+      const visible = (staff || []).filter((p:any) => companyAdmin || p.staff_store_assignments.some((a:any) => storeIds.includes(a.store_id)));
+      const ids = visible.map((x: any) => x.id);
       const { data: pins } = ids.length
         ? await sb
             .from("staff_kiosk_credentials")
@@ -78,8 +84,9 @@ Deno.serve(async (req: Request) => {
       const ready = new Set((pins || []).map((x: any) => x.staff_id));
       return out({
         stores,
-        staff: (staff || []).map((x: any) => ({
+        staff: visible.map((x: any) => ({
           ...x,
+          staff_store_assignments:x.staff_store_assignments.filter((a:any)=>storeIds.includes(a.store_id)),
           kiosk_pin_set: ready.has(x.id),
         })),
       });
@@ -97,6 +104,14 @@ Deno.serve(async (req: Request) => {
       pin = String(b.kiosk_pin || "").trim();
 
 
+    if (!companyAdmin && id && ["invite","resend_access","update","deactivate","reactivate"].includes(action)) {
+      const {data: assigned,error}=await sb.from("staff_store_assignments").select("store_id,role,active").eq("staff_id",id);
+      if(error)throw error;
+      // Cross-store staff and management roles are administered by the owner.
+      if(!manages(assigned||[]))return out({error:"このスタッフの変更はオーナーが行ってください"},403);
+    }
+    if (!companyAdmin && ["create","update"].includes(action) && assignments.some((a:any)=>a.role!=="staff"))
+      return out({error:"管理権限の付与はオーナーが行ってください"},403);
     if (action === "resend_access") {
       if (!Number.isSafeInteger(id) || id <= 0)
         return out({ error: "スタッフを選択してください" }, 400);
