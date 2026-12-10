@@ -30,6 +30,14 @@ const db = {
 };
 let serve;
 const admin = {
+  async rpc(name, args) {
+    assert.equal(name, 'staff_pay_terms_for_month');
+    return { data: args.p_month < '2026-12-01' ? [] :
+      [hourly, former, fixed].map(p => ({
+        staff_id: p.id, employment_type: p.employment_type, hourly_wage: p.hourly_wage,
+        monthly_salary: p.monthly_salary, active: p.active,
+      })) };
+  },
   from(table) {
     let singular = false;
     const query = new Proxy({}, { get(_, key) {
@@ -51,8 +59,8 @@ const admin = {
 new Function('Deno', 'createClient', stripTypeScriptTypes(source))(
   { serve: handler => { serve = handler; }, env: { get: () => '' } }, () => admin,
 );
-async function view(store = '') {
-  const response = await serve(new Request('https://example.test?month=2026-12&store_id=' + store));
+async function view(store = '', month = '2026-12') {
+  const response = await serve(new Request('https://example.test?month=' + month + '&store_id=' + store));
   assert.equal(response.status, 200);
   return response.json();
 }
@@ -73,4 +81,11 @@ assert.equal(get(two, 4), undefined);
 assert.equal(get(two, 5).actual_pay, 0);
 assert.equal(one.summary.actual_pay + two.summary.actual_pay, all.summary.actual_pay);
 assert.equal(one.summary.actual_minutes + two.summary.actual_minutes, all.summary.actual_minutes);
+assert.ok(all.staff_options.some(p => p.id === former.id));
+db.staff_roster.data = [hourly, former, { ...fixed, employment_type: 'part_time', monthly_salary: 0 }];
+assert.equal(get(await view(), 5).actual_pay, 200000, 'past pay uses the terms recorded for that month');
+db.work_shifts.data = [];
+const empty = await view('', '2021-12');
+assert.equal(get(empty, 5).actual_pay, null, 'never infer a past salary from current terms');
+assert.ok(empty.staff_options.some(p => p.id === former.id), 'former employees stay searchable');
 console.log('Payroll totals, breaks, open punches, saved rates, departed staff and fixed salaries pass.');

@@ -1,32 +1,37 @@
-// Illustrative shifts for the public preview. No staff records or authentication are used.
-window.payrollExample = function (storeId) {
+// Fictitious records only. Demo data is generated for the month being viewed.
+window.payrollExample = function (storeId, month, currentMonth, currentDay) {
   const stores = [{ id: 1, name: "長浜店" }, { id: 2, name: "白木原店" }];
+  const options = stores.filter(s => !storeId || s.id === storeId).map(s => ({
+    id: s.id, display_name: s.id === 1 ? "見本スタッフ A" : "見本スタッフ B", active: true,
+  }));
   const wage = 1150;
-  const records = [
-    { store: 1, name: "見本スタッフ A", date: "2026-12-01", start: "11:00", end: "15:00", minutes: 210, rest: 30, completed: true },
-    { store: 2, name: "見本スタッフ B", date: "2026-12-02", start: "18:00", end: "22:00", minutes: 240, rest: 0, completed: false },
-  ];
-  const staff = records.filter(row => !storeId || row.store === storeId).map(row => {
-    const pay = Math.round(row.minutes * wage / 60);
-    const shift = {
-      id: row.store, store_id: row.store, staff_id: row.store, shift_date: row.date,
-      scheduled_start: row.start, scheduled_end: row.end,
-      clock_in: row.date + "T" + row.start + ":00+09:00",
-      clock_out: row.completed ? row.date + "T" + row.end + ":00+09:00" : null,
-      status: row.completed ? "completed" : "working", break_minutes: row.rest,
-      hourly_wage_snapshot: wage, actual_minutes: row.completed ? row.minutes : null,
-      base_pay: row.completed ? pay : null,
-    };
+  const staff = options.map(person => {
+    const early = person.id === 1;
+    const start = early ? "11:00" : "18:00", end = early ? "15:00" : "22:00";
+    const rest = early ? 30 : 0, minutes = 240 - rest, pay = Math.round(minutes * wage / 60);
+    const sampleDays = early ? [1, 4, 8, 14, 20, 26] : [1, 3, 7, 13, 19, 25];
+    const days = month > currentMonth ? [] : month === currentMonth
+      ? sampleDays.filter(day => day <= currentDay)
+      : sampleDays.slice(0, Number(month.slice(5)) % 2 ? 4 : 3);
+    const shifts = days.map(day => {
+      const date = month + "-" + String(day).padStart(2, "0");
+      const completed = early || month !== currentMonth || day !== days.at(-1);
+      return {
+        id: person.id * 100 + day, store_id: person.id, staff_id: person.id, shift_date: date,
+        scheduled_start: start, scheduled_end: end, clock_in: date + "T" + start + ":00+09:00",
+        clock_out: completed ? date + "T" + end + ":00+09:00" : null,
+        status: completed ? "completed" : "working", break_minutes: rest,
+        hourly_wage_snapshot: wage, effective_hourly_wage: wage, actual_minutes: completed ? minutes : null,
+        scheduled_minutes: minutes, base_pay: completed ? pay : null,
+      };
+    });
+    const paidShifts = shifts.filter(x => x.clock_out).length;
     return {
-      id: row.store, display_name: row.name, active: true, employment_type: "part_time",
-      hourly_wage: wage, staff_store_assignments: [{ store_id: row.store, active: true }],
-      shifts: [shift], actual_minutes: shift.actual_minutes ?? 0, scheduled_minutes: row.minutes,
-      actual_pay: shift.base_pay ?? 0, scheduled_pay: pay,
+      ...person, employment_type: "part_time", hourly_wage: wage,
+      staff_store_assignments: [{ store_id: person.id, active: true }], shifts,
+      actual_minutes: paidShifts * minutes, scheduled_minutes: shifts.length * minutes,
+      actual_pay: paidShifts * pay, scheduled_pay: shifts.length * pay,
     };
   });
-  const summary = { actual_minutes: 0, scheduled_minutes: 0, actual_pay: 0, scheduled_pay: 0 };
-  for (const person of staff) {
-    for (const key of Object.keys(summary)) summary[key] += person[key];
-  }
-  return { month: "2026-12", store_id: storeId || null, stores, staff, summary };
+  return { month, store_id: storeId || null, stores, staff, staff_options: options };
 };
