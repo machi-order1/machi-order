@@ -73,8 +73,8 @@ Deno.serve(async (req: Request) => {
     if (req.method === "GET") {
       const u = new URL(req.url),
         month =
-          u.searchParams.get("month") || new Date().toISOString().slice(0, 7);
-      if (!/^\d{4}-\d{2}$/.test(month))
+          u.searchParams.get("month") || new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 7);
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
         return O({ error: "対象月が正しくありません" }, 400);
       const from = month + "-01",
         next = new Date(from + "T00:00:00Z");
@@ -86,21 +86,26 @@ Deno.serve(async (req: Request) => {
       const { data: staff, error: se } = await sb
         .from("staff_roster")
         .select(
-          "id,display_name,employment_type,hourly_wage,monthly_salary,auth_user_id,active,staff_store_assignments(store_id,active)",
+          "id,display_name,employment_type,hourly_wage,monthly_salary,auth_user_id,active,joined_on,left_on,staff_store_assignments(store_id,active)",
         )
         .eq("company_id", companyId);
       if (se) throw se;
-      const { data: shifts, error } = await sb
-        .from("work_shifts")
-        .select(
-          "id,store_id,roster_staff_id,user_id,shift_date,scheduled_start,scheduled_end,clock_in,clock_in_recorded_at,clock_in_face_attempt_id,clock_out,break_minutes,hourly_wage_snapshot,labor_cost,status,note,updated_at",
-        )
-        .in("store_id", storeIds)
-        .gte("shift_date", from)
-        .lt("shift_date", to)
-        .neq("status", "cancelled")
-        .order("shift_date");
-      if (error) throw error;
+      const { data: terms, error: termsError } = await sb.rpc("staff_pay_terms_for_month", {
+        p_company_id: companyId, p_month: from,
+      });
+      if (termsError) throw termsError;
+      const termByStaff = new Map<number, any>((terms || []).map((t: any) => [t.staff_id, t]));
+      const shifts: any[] = [];
+      const pageSize = 500;
+      for (let offset = 0; ; offset += pageSize) {
+        const { data: page, error } = await sb.from("work_shifts")
+          .select("id,store_id,roster_staff_id,user_id,shift_date,scheduled_start,scheduled_end,clock_in,clock_in_recorded_at,clock_in_face_attempt_id,clock_out,break_minutes,hourly_wage_snapshot,labor_cost,status,note,updated_at")
+          .in("store_id", storeIds).gte("shift_date", from).lt("shift_date", to)
+          .neq("status", "cancelled").order("shift_date").order("id").range(offset, offset + pageSize - 1);
+        if (error) throw error;
+        shifts.push(...(page || []));
+        if (!page || page.length < pageSize) break;
+      }
       const byAuth = new Map(
           (staff || [])
             .filter((x: any) => x.auth_user_id)
@@ -113,9 +118,10 @@ Deno.serve(async (req: Request) => {
           }))
           .filter((x: any) => x.staff_id),
         rows = (staff || []).map((p: any) => {
-          const hourly = p.employment_type !== "fixed_salary";
+          const term = termByStaff.get(p.id);
+          const hourly = term?.employment_type === "part_time";
           const shifts = all.filter((x: any) => x.staff_id === p.id).map((x: any) => {
-            const wage = Number(x.hourly_wage_snapshot || p.hourly_wage);
+            const wage = Number(x.hourly_wage_snapshot ?? term?.hourly_wage ?? 0);
             const actual = mins(x.clock_in, x.clock_out, x.break_minutes);
             const planned = sched(x.scheduled_start, x.scheduled_end, x.break_minutes);
             return {
@@ -127,25 +133,30 @@ Deno.serve(async (req: Request) => {
             };
           });
           const scoped = filterStore ? shifts.filter((x: any) => x.store_id === filterStore) : shifts;
+          const inEmployment = (!p.joined_on || p.joined_on < to) && (!p.left_on || p.left_on >= from);
+          const applicableTerms = term && (scoped.length || (term.active && inEmployment));
           const assignments = p.staff_store_assignments.filter((a: any) => a.active);
           const assignedHere = assignments.some((a: any) => a.store_id === filterStore);
           if (filterStore && !assignedHere && !scoped.length) return null;
-          if (!p.active && !scoped.length) return null;
+          if (!p.active && !term?.active && !scoped.length) return null;
           const minutes = (list: any[], key: string) =>
             list.reduce((total, x) => total + Number(x[key] || 0), 0);
           const fixedShare = (key: string) => {
-            if (!filterStore) return Number(p.monthly_salary);
+            if (!filterStore) return Number(term.monthly_salary);
             const total = minutes(shifts, key);
             const share = total ? minutes(scoped, key) / total : (assignedHere ? 1 / assignments.length : 0);
-            return Math.round(p.monthly_salary * share);
+            return Math.round(term.monthly_salary * share);
           };
           return {
             ...p,
+            employment_type: term?.employment_type ?? null,
+            hourly_wage: term?.hourly_wage ?? null,
+            monthly_salary: term?.monthly_salary ?? null,
             shifts: scoped,
             actual_minutes: minutes(scoped, "actual_minutes"),
             scheduled_minutes: minutes(scoped, "scheduled_minutes"),
-            actual_pay: hourly ? minutes(scoped, "base_pay") : fixedShare("actual_minutes"),
-            scheduled_pay: hourly
+            actual_pay: !applicableTerms ? null : hourly ? minutes(scoped, "base_pay") : fixedShare("actual_minutes"),
+            scheduled_pay: !applicableTerms ? null : hourly
               ? Math.round(scoped.reduce((n: number, x: any) => n + x.scheduled_minutes * x.effective_hourly_wage / 60, 0))
               : fixedShare("scheduled_minutes"),
           };
@@ -156,6 +167,10 @@ Deno.serve(async (req: Request) => {
         stores,
         store_id: filterStore || null,
         staff: visible,
+        staff_options: (staff || []).filter((p: any) => !filterStore ||
+          p.staff_store_assignments.some((a: any) => a.store_id === filterStore) ||
+          visible.some((v: any) => v.id === p.id))
+          .map((p: any) => ({ id: p.id, display_name: p.display_name, active: p.active })),
         summary: {
           actual_pay: visible.reduce(
             (n: number, x: any) => n + x.actual_pay,

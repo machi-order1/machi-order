@@ -73,6 +73,11 @@
         border-radius: 12px;
         font-size: 16px;
       }
+      .controls label { display: grid; gap: 5px; font-weight: 700; min-width: 0; }
+      .controls select, .controls input { min-width: 0; background: #fff; color: #171717; }
+      .shortcuts { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+      .shortcuts button[aria-pressed="true"] { background: #171717; color: #fff; }
+      .history-heading { margin: 18px 2px 6px; font-size: 21px; }
       .summary {
         display: grid;
         grid-template-columns: repeat(4, 1fr);
@@ -198,12 +203,24 @@
     <main class="wrap">
       <section class="panel">
         <div class="controls">
-          <input id="month" type="month" /><select id="store"></select>
+          <label>スタッフ<select id="person" disabled><option value="">全スタッフ</option></select></label>
+          <label>店舗<select id="store" aria-label="店舗"></select></label>
+        </div>
+        <div class="shortcuts" aria-label="給与の対象月">
+          <button class="btn" data-offset="0">今月</button>
+          <button class="btn" data-offset="1">前月</button>
+          <button class="btn" data-offset="2">前々月</button>
+        </div>
+        <div class="controls">
+          <label>過去5年の明細<select id="historyMonth"></select></label>
+          <label id="customMonth">年月を指定<input id="month" type="month" required /></label>
         </div>
         <button class="btn red full" id="newShift" style="margin-top: 10px">
           ＋ シフトを追加
         </button>
       </section>
+      <h2 class="history-heading" id="historyTitle" aria-live="polite"></h2>
+      <p id="coverage" class="muted" role="status"></p>
       <section class="summary">
         <div class="stat"><small>基本給概算</small><b id="actualPay">—</b></div>
         <div class="stat">
@@ -215,7 +232,7 @@
         </div>
       </section>
       <p class="muted">
-        金額は登録時給・固定給による概算です。割増・控除などを含む最終給与ではありません。
+        基本給概算は時給制では出退勤がそろった勤務分、固定給制では対象月の月給から計算します。手当・割増・控除を含む支給額や手取りは別途確認してください。
       </p>
       <div id="msg" class="msg"></div>
       <div id="attendanceAlerts" class="panel" role="status" hidden></div>
@@ -228,7 +245,7 @@
           勤怠CSVを保存
         </button>
         <p class="muted">
-          CSVは選択中の月・店舗の勤怠明細です。個人情報を含むため、管理用に保管してください。
+          CSVは選んだ月・店舗・スタッフの勤怠明細です。個人情報を含むため、管理用に保管してください。
         </p>
       </section>
       <div id="dateList" hidden></div>
@@ -332,12 +349,23 @@
           location.replace("/login.html?next=/payroll.html");
           return;
         }
-        $("#month").value = new Date(Date.now() + 9 * 3600000)
-          .toISOString()
-          .slice(0, 7);
+        const todayJst = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+        const currentMonth = todayJst.slice(0, 7);
+        const monthLabel = value => Number(value.slice(0, 4)) + "年" + Number(value.slice(5)) + "月";
+        const historyMonths = Array.from({ length: 61 }, (_, offset) => {
+          const date = new Date(currentMonth + "-01T00:00:00Z");
+          date.setUTCMonth(date.getUTCMonth() - offset);
+          return date.toISOString().slice(0, 7);
+        });
+        for (const value of historyMonths) {
+          $("#historyMonth").add(new Option(monthLabel(value), value));
+        }
+        const otherMonth = new Option("指定した年月", "");
+        otherMonth.disabled = true;
+        $("#historyMonth").add(otherMonth);
+        $("#month").value = currentMonth;
         if (preview) {
-          $("#month").value = "2026-12";
-          $("#month").disabled = true;
+          $("#customMonth").style.display = "none";
           $(".top > a").hidden = true;
           $(".top > p").hidden = true;
           $(".top > div").textContent = "閲覧用の見本です。スタッフと勤務記録は架空です。";
@@ -351,7 +379,7 @@
         async function api(method = "GET", body) {
           if (preview) {
             if (method !== "GET") throw Error("これは閲覧用の見本です。");
-            return window.payrollExample(Number($("#store").value));
+            return window.payrollExample(Number($("#store").value), $("#month").value, currentMonth, Number(todayJst.slice(8)));
           }
           let url = API;
           if (method === "GET")
@@ -433,11 +461,26 @@
             $("#msg").textContent = e.message;
           }
         }
+        function visiblePeople() {
+          const id = $("#person").value;
+          return data.staff.filter(person => !id || String(person.id) === id);
+        }
         function render() {
+          const people = visiblePeople();
+          const selection = $("#person").selectedOptions[0]?.textContent || "全スタッフ";
+          $("#historyTitle").textContent = monthLabel(data.month) + "分　" + selection;
+          const shifts = people.flatMap(p => p.shifts || []);
+          const complete = shifts.filter(x => x.clock_in && x.clock_out);
+          $("#coverage").textContent = shifts.length
+            ? "出退勤あり " + complete.length + "件 ／ 勤務記録 " + shifts.length + "件"
+            : "この月・条件の勤務記録はありません。";
+          const hasPay = people.some(p => p.actual_pay != null && (p.shifts.length || p.employment_type === "fixed_salary"));
+          const incompletePay = people.some(p => p.actual_pay == null && p.shifts.length);
+          if (incompletePay) $("#coverage").textContent += "　給与条件の記録がない勤務があります。";
           const today = new Date(Date.now() + 9 * 3600000)
             .toISOString()
             .slice(0, 10);
-          const unfinished = data.staff.flatMap((p) =>
+          const unfinished = people.flatMap((p) =>
             (p.shifts || [])
               .filter((x) => x.shift_date < today && x.status !== "completed")
               .map((x) => ({
@@ -465,19 +508,37 @@
                   '</span><button class="btn" data-att="' + Number(x.id) + '">確認する</button></p>',
               )
               .join("");
-          let s = data.summary || {};
-          $("#actualPay").textContent = yen(s.actual_pay);
-          $("#scheduledPay").textContent = yen(s.scheduled_pay);
-          $("#actualHours").textContent = hours(s.actual_minutes);
-          $("#scheduledHours").textContent = hours(s.scheduled_minutes);
-          $("#list").innerHTML =
-            (data.staff || [])
-              .map(
-                (p) =>
-                  `<article class="card"><div class="row"><div><div class="name">${esc(p.display_name)}</div><span class="badge">${p.employment_type === "fixed_salary" ? "固定給" : "時給 " + yen(p.hourly_wage)}</span></div><div style="text-align:right"><div class="pay">${yen(p.actual_pay)}</div><div class="muted">予定 ${yen(p.scheduled_pay)}</div></div></div><div class="muted" style="margin-top:8px">実働 ${hours(p.actual_minutes)} ／ 予定 ${hours(p.scheduled_minutes)}</div>${(p.shifts || []).map((x) => `<div class="shift"><div class="row"><b>${x.shift_date}　${String(x.scheduled_start || "").slice(0, 5)}〜${String(x.scheduled_end || "").slice(0, 5)}</b><span>${esc(data.stores.find((s) => s.id === x.store_id)?.name || "")}</span></div><div class="muted">${x.status === "completed" ? "確定 " + dt(x.clock_in) + "〜" + dt(x.clock_out) + (x.base_pay != null ? " ／ 基本給概算 " + yen(x.base_pay) : "") : "勤怠未確定"}</div>${x.clock_in_face_attempt_id && x.clock_in_recorded_at ? `<div class="muted">顔確認開始から出勤時刻を採用。保存操作 ${dt(x.clock_in_recorded_at)}（要確認）</div>` : ""}<button class="btn" data-att="${x.id}" style="margin-top:7px">${preview ? "明細を見る" : x.status === "completed" ? "勤怠を修正" : "出退勤を入力"}</button>${!preview && x.status === "scheduled" && !x.clock_in ? ` <button class="btn" data-edit="${x.id}">予定を変更</button> <button class="btn" data-cancel="${x.id}">取消</button>` : ""}</div>`).join("")}</article>`,
-              )
-              .join("") ||
-            '<div class="panel muted">対象スタッフがいません</div>';
+          const sum = key => people.reduce((total, p) => total + Number(p[key] ?? 0), 0);
+          $("#actualPay").textContent = hasPay && !incompletePay ? yen(sum("actual_pay")) : "—";
+          $("#scheduledPay").textContent = hasPay && !incompletePay ? yen(sum("scheduled_pay")) : "—";
+          $("#actualHours").textContent = shifts.length ? hours(sum("actual_minutes")) : "—";
+          $("#scheduledHours").textContent = shifts.length ? hours(sum("scheduled_minutes")) : "—";
+          $("#list").innerHTML = people.map(p => {
+            const hasAmount = p.actual_pay != null && (p.shifts.length || p.employment_type === "fixed_salary");
+            const terms = p.employment_type === "fixed_salary" ? "固定給" :
+              p.hourly_wage != null ? "月の登録時給 " + yen(p.hourly_wage) : "給与条件の記録なし";
+            const details = p.shifts.map(x => {
+              const storeName = data.stores.find(s => s.id === x.store_id)?.name || "";
+              const rate = x.effective_hourly_wage == null ? "" : " ／ 適用時給 " + yen(x.effective_hourly_wage);
+              const pay = x.base_pay == null ? "" : " ／ 基本給概算 " + yen(x.base_pay);
+              const worked = x.clock_in && x.clock_out
+                ? "出勤 " + dt(x.clock_in) + " ／ 退勤 " + dt(x.clock_out) + " ／ 休憩 " +
+                  Number(x.break_minutes || 0) + "分 ／ 実働 " + hours(x.actual_minutes) + rate + pay
+                : "勤怠未確定";
+              return `<div class="shift">
+                <div class="row"><b>${esc(x.shift_date)}　${esc((x.scheduled_start || "").slice(0,5))}〜${esc((x.scheduled_end || "").slice(0,5))}</b><span>${esc(storeName)}</span></div>
+                <div class="muted">${esc(worked)}</div>
+                ${x.clock_in_face_attempt_id && x.clock_in_recorded_at ? '<div class="muted">顔確認開始から出勤時刻を採用。保存操作 ' + esc(dt(x.clock_in_recorded_at)) + '（要確認）</div>' : ""}
+                <button class="btn" data-att="${Number(x.id)}" style="margin-top:7px">${preview ? "明細を見る" : x.status === "completed" ? "勤怠を修正" : "出退勤を入力"}</button>
+                ${!preview && x.status === "scheduled" && !x.clock_in ? `<button class="btn" data-edit="${Number(x.id)}">予定を変更</button> <button class="btn" data-cancel="${Number(x.id)}">取消</button>` : ""}
+              </div>`;
+            }).join("");
+            return `<article class="card"><div class="row"><div><div class="name">${esc(p.display_name)}</div>
+              <span class="badge">${esc(terms)}</span></div><div style="text-align:right"><div class="pay">${hasAmount ? yen(p.actual_pay) : "—"}</div>
+              <div class="muted">予定 ${hasAmount ? yen(p.scheduled_pay) : "—"}</div></div></div>
+              <div class="muted">実働 ${hours(p.actual_minutes)} ／ 予定 ${hours(p.scheduled_minutes)}</div>
+              ${details || '<p class="muted">勤務記録なし</p>'}</article>`;
+          }).join("");
           document
             .querySelectorAll("[data-att]")
             .forEach(
@@ -486,6 +547,15 @@
         }
         async function load() {
           const version = ++loadVersion;
+          const month = $("#month").value;
+          $("#historyMonth").value = historyMonths.includes(month) ? month : "";
+          document.querySelectorAll("[data-offset]").forEach(button => {
+            button.setAttribute("aria-pressed", String(month === historyMonths[Number(button.dataset.offset)]));
+          });
+          $("#historyTitle").textContent = "";
+          $("#coverage").textContent = "";
+          $("#person").disabled = true;
+          $("#viewMode").disabled = true;
           $("#exportAttendance").disabled = true;
           for (const id of ["#actualPay", "#scheduledPay", "#actualHours", "#scheduledHours"])
             $(id).textContent = "—";
@@ -508,6 +578,16 @@
                 .join("");
               loadedStores = true;
             }
+            const previous = $("#person").value, formerLabel = $("#person").selectedOptions[0]?.textContent;
+            const options = data.staff_options || data.staff;
+            $("#person").replaceChildren(new Option("全スタッフ", ""));
+            for (const p of options)
+              $("#person").add(new Option(p.display_name + (p.active === false ? "（退職・休止）" : ""), String(p.id)));
+            if (previous && !options.some(p => String(p.id) === previous))
+              $("#person").add(new Option(formerLabel, previous));
+            $("#person").value = previous;
+            $("#person").disabled = false;
+            $("#viewMode").disabled = false;
             $("#staff").innerHTML = data.staff
               .filter((p) => p.active && (!data.store_id || p.staff_store_assignments.some((a) => a.active && a.store_id === data.store_id)))
               .map(
@@ -604,7 +684,11 @@
             const v = attendanceValues();
             const minutes = Math.round((Date.parse(v.clock_out) - Date.parse(v.clock_in)) / 60000) - v.break_minutes;
             const { shift, person } = editingAttendance;
-            const wage = Number(shift.hourly_wage_snapshot || person.hourly_wage);
+            if (!person.employment_type) {
+              $("#payPreview").textContent = "実働 " + hours(minutes) + "（対象月の給与条件の記録なし）";
+              return;
+            }
+            const wage = Number(shift.hourly_wage_snapshot ?? person.hourly_wage);
             $("#payPreview").textContent = "実働 " + hours(minutes) + (person.employment_type === "fixed_salary"
               ? "（固定給）" : "　基本給概算 " + yen(Math.round(minutes * wage / 60)) + "（時給 " + yen(wage) + "）");
           } catch (e) {
@@ -643,7 +727,7 @@
         });
 
         function shiftRows() {
-          return (data.staff || [])
+          return visiblePeople()
             .flatMap((p) =>
               (p.shifts || []).map((x) => ({
                 ...x,
@@ -778,7 +862,7 @@
             "machi-attendance-" +
             data.month +
             "-" +
-            (data.store_id || "all") +
+            (data.store_id || "all") + ($("#person").value ? "-staff-" + $("#person").value : "") +
             ".csv";
           document.body.appendChild(a);
           a.click();
@@ -791,7 +875,21 @@
         $("#newShift").onclick = openShift;
         $("#saveShift").onclick = saveShift;
         $("#saveAttendance").onclick = saveAttendance;
-        $("#month").onchange = load;
+        $("#person").onchange = () => { render(); renderDates(); };
+        $("#month").onchange = () => {
+          if (!$("#month").value) $("#month").value = data.month || currentMonth;
+          load();
+        };
+        $("#historyMonth").onchange = () => {
+          $("#month").value = $("#historyMonth").value;
+          load();
+        };
+        document.querySelectorAll("[data-offset]").forEach(button => {
+          button.onclick = () => {
+            $("#month").value = historyMonths[Number(button.dataset.offset)];
+            load();
+          };
+        });
         $("#store").onchange = load;
         document
           .querySelectorAll(".close")
