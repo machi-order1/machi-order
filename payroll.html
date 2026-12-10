@@ -45,7 +45,7 @@
         font-size: 28px;
       }
       .wrap {
-        max-width: 900px;
+        max-width: 1640px;
         margin: auto;
         padding: 14px 14px 100px;
       }
@@ -192,7 +192,7 @@
         }
       }
     </style>
-  <link rel="stylesheet" href="/payslips.css"></head>
+  <link rel="stylesheet" href="/monthly-staff-board.css"><link rel="stylesheet" href="/payslips.css"></head>
   <body>
     <header class="top">
       <a href="/staff-management.html">← スタッフ名簿</a>
@@ -218,6 +218,14 @@
         <button class="btn red full" id="newShift" style="margin-top: 10px">
           ＋ シフトを追加
         </button>
+      </section>
+      <section class="panel mb-board" id="monthly-board" aria-labelledby="mb-title" hidden>
+        <div class="mb-heading"><h2 id="mb-title">月間シフト一覧</h2><span class="mb-period" id="mb-period"></span></div>
+        <div class="mb-tabs" aria-label="月表の表示">
+          <button type="button" id="mb-all">全員のシフト</button>
+          <button type="button" id="mb-one">個人別の勤務・給与</button>
+        </div>
+        <div id="mb-content"></div>
       </section>
       <section class="panel" aria-labelledby="storeTotalsTitle"><h2 id="storeTotalsTitle">店舗別の月間人件費</h2>
         <div class="sl-scroll"><table class="sl-table"><thead><tr><th>店舗</th><th>対象人数</th><th>実働</th><th>基本給見込み</th><th>発行済</th><th>総支給額</th><th>会社負担分</th><th>発行分の人件費</th></tr></thead><tbody id="storeTotals"></tbody></table></div>
@@ -327,7 +335,7 @@
       <label><input type="checkbox" id="slConfirm" required style="width:auto;min-height:0"> 勤怠・割増・手当・控除を照合しました</label>
       <button class="btn red" id="slSubmit">確定して本人に公開</button></form>
       <p id="slErrors" role="alert"></p><button class="btn" id="slClose">閉じる</button></dialog>
-    <div class="sl-print" id="slPrint"></div><script src="/payslips.js"></script><script src="/payroll-issue.js"></script>
+    <div class="sl-print" id="slPrint"></div><script src="/payslips.js"></script><script src="/monthly-staff-board.js"></script><script src="/payroll-issue.js"></script>
     <script>
       (async () => {
         if (payrollPreview) {
@@ -524,8 +532,39 @@
           const id = $("#person").value;
           return data.staff.filter(person => !id || String(person.id) === id);
         }
+        const board = $("#monthly-board");
+        let boardAnchor = location.hash === "#monthly-board";
+        function selectBoardStaff(id) {
+          $("#person").value = id;
+          $("#person").dispatchEvent(new Event("change"));
+          (id ? $("#mb-one") : $("#mb-all")).focus({preventScroll:true});
+        }
+        $("#mb-all").onclick = () => selectBoardStaff("");
+        $("#mb-one").onclick = () => {
+          const id = $("#person").value || data.staff[0]?.id;
+          if (id) selectBoardStaff(String(id));
+        };
+        $("#mb-content").addEventListener("click", event => {
+          const target = event.target.closest("[data-month-person]");
+          if (target) selectBoardStaff(target.dataset.monthPerson);
+        });
+        function renderBoard(people) {
+          const individual = Boolean($("#person").value);
+          $("#mb-title").textContent = individual ? "個人別の勤務・給与" : "月間シフト一覧";
+          $("#mb-period").textContent = monthLabel(data.month) + " ／ " + $("#store").selectedOptions[0].textContent;
+          $("#mb-all").setAttribute("aria-pressed", String(!individual));
+          $("#mb-one").setAttribute("aria-pressed", String(individual));
+          $("#mb-one").disabled = !data.staff.length && !individual;
+          $("#mb-content").innerHTML = individual
+            ? MachiMonthly.managerLedger(data.month, people[0], data.stores, data.slips)
+            : (people.length ? '<p class="mb-help">名前を押すと個人の月表が開きます。表を左右に動かすと月末まで確認できます。</p>' : "") +
+              MachiMonthly.matrix(data.month, people, data.stores.filter(s => !data.store_id || s.id === data.store_id));
+          board.hidden = false;
+          if (boardAnchor) { boardAnchor = false; board.scrollIntoView({block:"start"}); }
+        }
         function render() {
           const people = visiblePeople();
+          renderBoard(people);
           MachiPayManager.renderTotals(data);
           const selection = $("#person").selectedOptions[0]?.textContent || "全スタッフ";
           $("#historyTitle").textContent = monthLabel(data.month) + "分　" + selection;
@@ -610,6 +649,8 @@
         }
         async function load() {
           const version = ++loadVersion;
+          board.hidden = true;
+          $("#mb-content").replaceChildren();
           const month = $("#month").value;
           $("#historyMonth").value = historyMonths.includes(month) ? month : "";
           document.querySelectorAll("[data-offset]").forEach(button => {
