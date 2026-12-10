@@ -5,7 +5,6 @@
   let context,printing="",sending=false;
   function print(html){
     const area=id("slPrint");area.innerHTML=html;area.classList.add("active");
-    area.querySelectorAll("details").forEach(d=>d.open=true);
     const wasOpen=dialog.open;if(wasOpen)dialog.close();
     window.print();if(wasOpen && !dialog.open)dialog.showModal();
   }
