@@ -35,7 +35,7 @@
     const shifts=person.shifts.filter(x=>x.store_id===store.id);
     const base=shifts.reduce((n,x)=>n+(x.base_pay||0),0);
     const now=new Date(Date.now()+9*3600000).toISOString().slice(0,7);
-    const eligible=person.employment_type==="part_time" && data.month<now && shifts.length>0 && shifts.every(x=>x.status==="completed"&&x.clock_in&&x.clock_out&&x.effective_hourly_wage>0);
+    const eligible=person.employment_type==="part_time" && data.month<now && shifts.length>0 && shifts.every(x=>x.status==="completed"&&!["early_work","clock_delay","check_time"].includes(x.pay_start_review)&&x.clock_in&&x.clock_out&&x.effective_hourly_wage>0);
     context={person,store,data,base,r,api,refresh};printing="";
     id("slTitle").textContent=person.display_name+" ／ "+store.name;
     id("slNotice").textContent=preview?"架空の明細です。":!eligible?"新規発行・訂正は月末後に、その店舗の勤務をすべて確認してから行えます。":"追加支給・控除・会社負担を給与台帳と照合してから発行してください。";

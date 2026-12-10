@@ -301,7 +301,7 @@
           />
         </div>
         <div class="field">
-          <label>出勤</label><input id="clockIn" type="datetime-local" />
+          <label for="clockIn">給与の対象となる勤務開始</label><input id="clockIn" type="datetime-local" />
         </div>
         <div class="field">
           <label>退勤</label><input id="clockOut" type="datetime-local" />
@@ -311,6 +311,7 @@
           ><input id="breakMinutes" type="number" min="0" value="0" />
         </div>
         <p id="payPreview" aria-live="polite"></p>
+        <label id="payReviewCheck" hidden><input type="checkbox" id="confirmPayStart"> 本人の申告・勤務状況を確認し、上記の給与開始時刻で確定します</label>
         <div class="msg" id="attendanceMsg" role="status"></div>
         <div class="actions">
           <button class="btn close">閉じる</button
@@ -452,6 +453,16 @@
           if (!r.ok) throw Error(j.error || "処理できません");
           return j;
         }
+        const reviewLabels = { early_work:"予定前から勤務", clock_delay:"認証・打刻の遅れ", check_time:"勤務時刻に相違あり" };
+        function payDetail(x) {
+          if (!x.pay_start_review) return "";
+          return [x.pay_scheduled_at ? "予定 " + dt(x.pay_scheduled_at) : "予定外の出勤",
+            x.pay_attempt_at ? "顔確認開始 " + dt(x.pay_attempt_at) : "",
+            "出勤打刻 " + dt(x.clock_in_recorded_at), "給与開始 " + dt(x.clock_in),
+            x.pay_claim_time ? "本人申告 " + x.pay_claim_time.slice(0,5) : "",
+            reviewLabels[x.pay_start_review] ? "要確認：" + reviewLabels[x.pay_start_review] :
+              x.pay_start_review === "confirmed" ? "店長確認済み" : ""].filter(Boolean).join(" ／ ");
+        }
         function dt(v) {
           return v
             ? new Date(v).toLocaleString("ja-JP", {
@@ -531,18 +542,18 @@
             .slice(0, 10);
           const unfinished = people.flatMap((p) =>
             (p.shifts || [])
-              .filter((x) => x.shift_date < today && x.status !== "completed")
+              .filter((x) => (x.shift_date < today && x.status !== "completed") || reviewLabels[x.pay_start_review])
               .map((x) => ({
                 id: x.id,
                 name: p.display_name,
                 store: data.stores.find((s) => s.id === x.store_id)?.name || "",
                 date: x.shift_date,
-                working: !!x.clock_in,
+                working: !!x.clock_in, review: reviewLabels[x.pay_start_review],
               })),
           );
           $("#attendanceAlerts").hidden = !unfinished.length;
           $("#attendanceAlerts").innerHTML =
-            "<b>過去の勤怠を確認：" +
+            "<b>確認が必要な勤怠：" +
             unfinished.length +
             "件</b>" +
             unfinished
@@ -553,7 +564,7 @@
                   " " +
                   esc(x.store) + " " + esc(x.name) +
                   "：" +
-                  (x.working ? "退勤が未入力" : "実績が未入力") +
+                  esc(x.review || (x.working ? "退勤が未入力" : "実績が未入力")) +
                   '</span><button class="btn" data-att="' + Number(x.id) + '">確認する</button></p>',
               )
               .join("");
@@ -571,13 +582,13 @@
               const rate = x.effective_hourly_wage == null ? "" : " ／ 適用時給 " + yen(x.effective_hourly_wage);
               const pay = x.base_pay == null ? "" : " ／ 基本給概算 " + yen(x.base_pay);
               const worked = x.clock_in && x.clock_out
-                ? "出勤 " + dt(x.clock_in) + " ／ 退勤 " + dt(x.clock_out) + " ／ 休憩 " +
+                ? "給与開始 " + dt(x.clock_in) + " ／ 退勤 " + dt(x.clock_out) + " ／ 休憩 " +
                   Number(x.break_minutes || 0) + "分 ／ 実働 " + hours(x.actual_minutes) + rate + pay
                 : "勤怠未確定";
               return `<div class="shift">
                 <div class="row"><b>${esc(x.shift_date)}　${esc((x.scheduled_start || "").slice(0,5))}〜${esc((x.scheduled_end || "").slice(0,5))}</b><span>${esc(storeName)}</span></div>
                 <div class="muted">${esc(worked)}</div>
-                ${x.clock_in_face_attempt_id && x.clock_in_recorded_at ? '<div class="muted">顔確認開始から出勤時刻を採用。保存操作 ' + esc(dt(x.clock_in_recorded_at)) + '（要確認）</div>' : ""}
+                ${x.pay_start_review ? '<div class="muted">' + esc(payDetail(x)) + '</div>' : x.clock_in_face_attempt_id && x.clock_in_recorded_at ? '<div class="muted">顔確認開始から出勤時刻を採用。保存操作 ' + esc(dt(x.clock_in_recorded_at)) + '（要確認）</div>' : ""}
                 <button class="btn" data-att="${Number(x.id)}" style="margin-top:7px">${preview ? "明細を見る" : x.status === "completed" ? "勤怠を修正" : "出退勤を入力"}</button>
                 ${!preview && x.status === "scheduled" && !x.clock_in ? `<button class="btn" data-edit="${Number(x.id)}">予定を変更</button> <button class="btn" data-cancel="${Number(x.id)}">取消</button>` : ""}
               </div>`;
@@ -705,12 +716,16 @@
           const store = data.stores.find((s) => s.id === x.store_id)?.name || "";
           const plan = x.scheduled_start && x.scheduled_end
             ? "　予定 " + x.scheduled_start.slice(0, 5) + "〜" + x.scheduled_end.slice(0, 5) : "";
-          $("#attendanceContext").textContent = [person.display_name, store, x.shift_date].join("　") + plan;
+          $("#attendanceContext").textContent = [person.display_name, store, x.shift_date].join("　") + plan + (x.pay_start_review ? "　" + payDetail(x) : "");
+          $("#payReviewCheck").hidden = preview || !reviewLabels[x.pay_start_review];
+          $("#confirmPayStart").checked = false;
           $("#reason").value = "";
           $("#clockIn").value = localInput(x.clock_in);
           $("#clockOut").value = localInput(x.clock_out);
           $("#breakMinutes").value = x.break_minutes || 0;
           $("#attendanceMsg").textContent = "";
+          $("#saveAttendance").disabled = !!reviewLabels[x.pay_start_review] && x.status === "working";
+          if ($("#saveAttendance").disabled) $("#attendanceMsg").textContent = "勤務中です。退勤後に実際の開始時刻を確定してください。";
           previewAttendance();
           $("#attendanceModal").classList.add("open");
         }
@@ -757,8 +772,10 @@
             const values = attendanceValues();
             const reason = $("#reason").value.trim();
             if (reason.length < 2) throw Error("修正理由を2文字以上で入力してください。");
+            if (reviewLabels[editingAttendance.shift.pay_start_review] && !$("#confirmPayStart").checked)
+              throw Error("実際の勤務開始時刻を本人と確認し、チェックしてください。");
             await api("POST", {
-              action: "attendance_save",
+              action: "attendance_save", confirm_pay_start: $("#confirmPayStart").checked,
               shift_id: editingAttendance.shift.id,
               expected_updated_at: editingAttendance.shift.updated_at,
               reason,
@@ -797,7 +814,7 @@
                 a.staff_name.localeCompare(b.staff_name, "ja"),
             );
         }
-        const stateLabel = (x) =>
+        const stateLabel = (x) => reviewLabels[x.pay_start_review] ? "開始時刻の確認待ち" :
           ({
             scheduled: "勤務予定",
             working: "勤務中",
@@ -876,7 +893,8 @@
               "スタッフ",
               "予定開始",
               "予定終了",
-              "出勤（日本時間）",
+              "出勤打刻（日本時間）",
+              "給与開始（日本時間）",
               "退勤（日本時間）",
               "休憩分",
               "実働分",
@@ -892,6 +910,7 @@
               x.staff_name,
               (x.scheduled_start || "").slice(0, 5),
               (x.scheduled_end || "").slice(0, 5),
+              localInput(x.clock_in_recorded_at || x.clock_in).replace("T", " "),
               localInput(x.clock_in).replace("T", " "),
               localInput(x.clock_out).replace("T", " "),
               x.break_minutes,

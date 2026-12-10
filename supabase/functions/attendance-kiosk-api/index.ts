@@ -372,11 +372,17 @@ Deno.serve(async (req: Request) => {
       });
     }
     if (["clock_in","break_start","break_end","clock_out"].includes(action)) {
-      const {data: receipt,error} = await sb.rpc("record_kiosk_attendance", {
+      const {data: receipt,error} = await sb.rpc("record_kiosk_pay_punch", {
         p_device:device.id, p_staff:staffId, p_action:action, p_request:b.request_id || crypto.randomUUID(),
         p_attempt:b.attempt_id || null, p_method:faceMode ? "face" : "pin",
+        p_first:b.first_attempt_id || b.attempt_id || null, p_claim:b.pay_claim || "normal", p_claim_time:b.claim_time || null,
       });
       if (error) return out({error:error.message},409);
+      if (action === "clock_in") {
+        const {data: shift} = await sb.from("work_shifts").select("clock_in,pay_start_review").eq("id",receipt.shift_id).single();
+        return out({ok:true,effective_at:receipt.recorded_at,recorded_at:receipt.recorded_at,
+          pay_start_at:shift?.clock_in,needs_review:shift && ["early_work","clock_delay","check_time"].includes(shift.pay_start_review)});
+      }
       return out({ok:true,effective_at:receipt.effective_at,recorded_at:receipt.recorded_at});
     }
     return out({ error: "未対応の操作です" }, 400);
