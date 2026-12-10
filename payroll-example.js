@@ -33,6 +33,17 @@ window.payrollExample = function (storeId, month, currentMonth, currentDay) {
         scheduled_minutes: planned, base_pay: completed ? Math.round(minutes*wage/60) : null,
       };
     });
+    if (month === currentMonth) {
+      for (const day of sampleDays.filter(n => n > currentDay)) {
+        shifts.push({
+          id: person.id * 100 + day, store_id: person.id, staff_id: person.id,
+          shift_date: month + "-" + String(day).padStart(2, "0"),
+          scheduled_start: start, scheduled_end: end, status: "scheduled",
+          scheduled_minutes: planned, break_minutes: rest, effective_hourly_wage: wage,
+          clock_in: null, clock_out: null, actual_minutes: null, base_pay: null
+        });
+      }
+    }
     return {
       ...person, employment_type: "part_time", hourly_wage: wage,
       staff_store_assignments: [{ store_id: person.id, active: true }], shifts,

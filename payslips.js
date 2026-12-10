@@ -52,5 +52,5 @@
         items:[{kind:"addition",name:"繁忙手当（見本）",amount:1000},{kind:"deduction",name:"控除（見本）",amount:300},{kind:"employer",name:"会社負担（見本）",amount:150}],
         shifts:shifts.map(x=>({date:x.shift_date,in:x.clock_in,out:x.clock_out,recorded_in:x.clock_in_recorded_at,scheduled:x.pay_scheduled_at,pay_review:x.pay_start_review,break:x.break_minutes,minutes:x.actual_minutes,rate:x.effective_hourly_wage,amount:x.base_pay}))}};
   }
-  window.MachiPayslips={esc,yen,hours,statement,example};
+  window.MachiPayslips={esc,yen,hours,shiftTime,statement,example};
 })();
