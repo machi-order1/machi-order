@@ -25,7 +25,7 @@ async function load(){
  $("records").innerHTML=slips.map(MachiPayslips.statement).join("");$("print").hidden=!slips.length;
  }catch(e){if(seq===version)$("status").textContent=e.message}
 }
-$("months").onchange=load;$("print").onclick=()=>{const a=$("printArea");a.innerHTML=$("records").innerHTML;a.querySelectorAll("details").forEach(d=>d.open=true);a.classList.add("active");window.print()};
+$("months").onchange=load;$("print").onclick=()=>{const a=$("printArea");a.innerHTML=$("records").innerHTML;a.classList.add("active");window.print()};
 window.addEventListener("afterprint",()=>{$("printArea").replaceChildren();$("printArea").classList.remove("active")});
 window.addEventListener("pageshow",e=>{if(e.persisted&&!preview)location.reload()});await load();
 })();
