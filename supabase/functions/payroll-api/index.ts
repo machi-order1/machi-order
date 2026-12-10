@@ -126,7 +126,7 @@ Deno.serve(async (req: Request) => {
       const pageSize = 500;
       for (let offset = 0; ; offset += pageSize) {
         const { data: page, error } = await sb.from("work_shifts")
-          .select("id,store_id,roster_staff_id,user_id,shift_date,scheduled_start,scheduled_end,clock_in,clock_in_recorded_at,clock_in_face_attempt_id,clock_out,break_minutes,hourly_wage_snapshot,labor_cost,status,note,updated_at")
+          .select("id,store_id,roster_staff_id,user_id,shift_date,scheduled_start,scheduled_end,clock_in,clock_in_recorded_at,clock_in_face_attempt_id,pay_scheduled_at,pay_attempt_at,pay_claim_time,pay_start_review,clock_out,break_minutes,hourly_wage_snapshot,labor_cost,status,note,updated_at")
           .in("store_id", companyStoreIds).gte("shift_date", from).lt("shift_date", to)
           .neq("status", "cancelled").order("shift_date").order("id").range(offset, offset + pageSize - 1);
         if (error) throw error;
@@ -203,7 +203,7 @@ Deno.serve(async (req: Request) => {
       const slipRows:any[]=[];
       for(let offset=0;;offset+=pageSize){
         const {data:page,error:slipsError}=await sb.from("staff_store_payslips")
-        .select("staff_id,store_id,revision,payment_date,statement").in("store_id",storeIds)
+        .select("staff_id,store_id,pay_month,revision,payment_date,statement").in("store_id",storeIds)
         .eq("pay_month",from).order("revision",{ascending:false}).order("id").range(offset,offset+pageSize-1);
         if (slipsError) throw slipsError;
         slipRows.push(...(page||[]));

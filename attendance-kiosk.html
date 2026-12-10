@@ -147,6 +147,9 @@
           grid-template-columns: repeat(3, 1fr);
         }
       }
+      #pay-claim { text-align:left; margin-top:12px }
+      #pay-claim select, #pay-time { width:100%; min-height:44px; font:inherit }
+      #pay-claim label { font-weight:700 }
     </style>
   </head>
   <body>
@@ -219,6 +222,15 @@
         <div class="muted">現在の状態</div>
         <h2 id="state">—</h2>
         <div id="detail"></div>
+        <div id="pay-claim" hidden>
+          <label for="pay-kind">出勤の状況</label>
+          <select id="pay-kind">
+            <option value="normal">通常の出勤</option>
+            <option value="early_work">予定前から仕込み・準備・指示待ちをした</option>
+            <option value="clock_delay">認証・通信や打刻が遅れた</option>
+          </select>
+          <label id="pay-time-row" hidden>実際に仕事を始めた時刻（任意） <input id="pay-time" type="time"></label>
+        </div>
       </section>
       <div class="actions hide" id="actions">
         <button class="btn red" id="clock-in">出勤する</button
@@ -393,6 +405,9 @@
         function showRoster(startCamera = false, keepArrival = false) {
           if (busy) return;
           session++;
+          $("#pay-kind").value = "normal";
+          $("#pay-time").value = "";
+          $("#pay-time-row").hidden = true;
           window.MachiFace?.reset();
           $("#face-panel").hidden = false;
           $("#face-panel").classList.remove("hide");
@@ -448,7 +463,8 @@
               ? "休憩中"
               : "勤務中";
           $("#detail").innerHTML =
-            `<b>${esc(snapshot.person.display_name)}</b>${working && s ? `<br>出勤 ${fmt(s.clock_in)}${s.break_minutes ? `／終了済み休憩 ${s.break_minutes}分` : ""}` : trial ? "<br>試験打刻として保存します。" : "<br>出勤すると勤務時間の計測を開始します。"}`;
+            `<b>${esc(snapshot.person.display_name)}</b>${working && s ? `<br>出勤 ${fmt(s.clock_in_recorded_at || s.clock_in)}${s.break_minutes ? `／終了済み休憩 ${s.break_minutes}分` : ""}` : trial ? "<br>試験打刻として保存します。" : "<br>出勤すると勤務時間の計測を開始します。"}`;
+          $("#pay-claim").hidden = !!working || trial;
           $("#clock-in").classList.toggle("hide", working);
           $("#break-start").classList.toggle("hide", !working || onBreak);
           $("#break-end").classList.toggle("hide", !working || !onBreak);
@@ -528,6 +544,8 @@
               punchRequest = { action, id: crypto.randomUUID() };
             }
             const receipt = await api("POST", { action, trial, request_id: punchRequest?.id, staff_id: selected.id,
+              ...(!trial && action === "clock_in" ? {pay_claim: $("#pay-kind").value,
+                claim_time: $("#pay-time").value || null, first_attempt_id: await window.MachiFace?.firstAttempt()} : {}),
               ...(faceAttempt ? { attempt_id: faceAttempt } : { pin,
                 attempt_id: pinAttempt }) });
             faceAttempt = null;
@@ -541,7 +559,7 @@
                 break_start: "休憩開始を記録しました",
                 break_end: "休憩終了を記録しました",
                 clock_out: "退勤を記録しました",
-              }[action] + (receipt.needs_review ? "。開始時刻は店長確認の対象です" : "");
+              }[action] + (receipt.needs_review ? "。開始時刻は店長確認の対象です" : receipt.pay_start_at ? "。給与開始 " + fmt(receipt.pay_start_at) : "");
             setMsg(
               confirmation,
               true,
@@ -658,6 +676,7 @@
         $("#pin").onkeydown = (e) => {
           if (e.key === "Enter") status();
         };
+        $("#pay-kind").onchange = () => { $("#pay-time-row").hidden = $("#pay-kind").value === "normal"; };
         $("#clock-in").onclick = () => act("clock_in");
         $("#break-start").onclick = () => act("break_start");
         $("#break-end").onclick = () => act("break_end");

@@ -23,6 +23,9 @@
       const total = shifts.reduce((sum, shift) => sum + shift.minutes, 0);
       const intervals = shifts.map(shift =>
         '<li><div class="sl-interval"><span>'+shiftTime(shift.in,date)+'〜'+shiftTime(shift.out,date)+'</span><span>休憩 '+Number(shift.break)+'分</span></div>'+
+        (shift.pay_review ? '<div class="sl-wage">'+(shift.scheduled ? '予定 '+shiftTime(shift.scheduled,date)+' ／ ' : '')+
+          '出勤打刻 '+shiftTime(shift.recorded_in,date)+' ／ 給与開始 '+shiftTime(shift.in,date)+
+          (shift.pay_review === 'confirmed' ? '（店長確認済み）' : '')+'</div>' : '')+
         '<div class="sl-wage">'+(shifts.length > 1 ? '実働 '+hours(shift.minutes)+' ／ ' : '')+
         '時給 '+yen(shift.rate)+' ／ 基本給 '+yen(shift.amount)+'</div></li>'
       ).join("");
@@ -47,7 +50,7 @@
       statement:{company:"MACHI（見本）",store:store.name,staff:person.display_name,minutes,base,
         gross:base+1000,deductions:300,net:base+700,employer:150,
         items:[{kind:"addition",name:"繁忙手当（見本）",amount:1000},{kind:"deduction",name:"控除（見本）",amount:300},{kind:"employer",name:"会社負担（見本）",amount:150}],
-        shifts:shifts.map(x=>({date:x.shift_date,in:x.clock_in,out:x.clock_out,break:x.break_minutes,minutes:x.actual_minutes,rate:x.effective_hourly_wage,amount:x.base_pay}))}};
+        shifts:shifts.map(x=>({date:x.shift_date,in:x.clock_in,out:x.clock_out,recorded_in:x.clock_in_recorded_at,scheduled:x.pay_scheduled_at,pay_review:x.pay_start_review,break:x.break_minutes,minutes:x.actual_minutes,rate:x.effective_hourly_wage,amount:x.base_pay}))}};
   }
   window.MachiPayslips={esc,yen,hours,statement,example};
 })();
