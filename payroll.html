@@ -312,14 +312,32 @@
           editingAttendance = null,
           loadedStores = false,
           loadVersion = 0;
-        if (!tok()) {
+        const preview = document.body.hasAttribute("data-payroll-preview");
+        if (!preview && !tok()) {
           location.replace("/login.html?next=/payroll.html");
           return;
         }
         $("#month").value = new Date(Date.now() + 9 * 3600000)
           .toISOString()
           .slice(0, 7);
+        if (preview) {
+          $("#month").value = "2026-12";
+          $("#month").disabled = true;
+          $(".top > a").hidden = true;
+          $(".top > p").hidden = true;
+          $(".top > div").textContent = "閲覧用の見本です。スタッフと勤務記録は架空です。";
+          $("#attendanceModal h2").textContent = "勤怠の確認";
+          for (const field of ["#clockIn", "#clockOut", "#reason", "#breakMinutes"])
+            $(field).readOnly = true;
+          $("#saveAttendance").hidden = true;
+          $("#exportAttendance + p").textContent = "見本では勤務明細を画面で確認できます。";
+          $("#attendanceContext + p").textContent = "登録された出退勤時刻と休憩を確認できます。";
+        }
         async function api(method = "GET", body) {
+          if (preview) {
+            if (method !== "GET") throw Error("これは閲覧用の見本です。");
+            return window.payrollExample(Number($("#store").value));
+          }
           let url = API;
           if (method === "GET")
             url +=
@@ -441,7 +459,7 @@
             (data.staff || [])
               .map(
                 (p) =>
-                  `<article class="card"><div class="row"><div><div class="name">${esc(p.display_name)}</div><span class="badge">${p.employment_type === "fixed_salary" ? "固定給" : "時給 " + yen(p.hourly_wage)}</span></div><div style="text-align:right"><div class="pay">${yen(p.actual_pay)}</div><div class="muted">予定 ${yen(p.scheduled_pay)}</div></div></div><div class="muted" style="margin-top:8px">実働 ${hours(p.actual_minutes)} ／ 予定 ${hours(p.scheduled_minutes)}</div>${(p.shifts || []).map((x) => `<div class="shift"><div class="row"><b>${x.shift_date}　${String(x.scheduled_start || "").slice(0, 5)}〜${String(x.scheduled_end || "").slice(0, 5)}</b><span>${esc(data.stores.find((s) => s.id === x.store_id)?.name || "")}</span></div><div class="muted">${x.status === "completed" ? "確定 " + dt(x.clock_in) + "〜" + dt(x.clock_out) + (x.base_pay != null ? " ／ 基本給概算 " + yen(x.base_pay) : "") : "勤怠未確定"}</div>${x.clock_in_face_attempt_id && x.clock_in_recorded_at ? `<div class="muted">顔確認開始から出勤時刻を採用。保存操作 ${dt(x.clock_in_recorded_at)}（要確認）</div>` : ""}<button class="btn" data-att="${x.id}" style="margin-top:7px">${x.status === "completed" ? "勤怠を修正" : "出退勤を入力"}</button>${x.status === "scheduled" && !x.clock_in ? ` <button class="btn" data-edit="${x.id}">予定を変更</button> <button class="btn" data-cancel="${x.id}">取消</button>` : ""}</div>`).join("")}</article>`,
+                  `<article class="card"><div class="row"><div><div class="name">${esc(p.display_name)}</div><span class="badge">${p.employment_type === "fixed_salary" ? "固定給" : "時給 " + yen(p.hourly_wage)}</span></div><div style="text-align:right"><div class="pay">${yen(p.actual_pay)}</div><div class="muted">予定 ${yen(p.scheduled_pay)}</div></div></div><div class="muted" style="margin-top:8px">実働 ${hours(p.actual_minutes)} ／ 予定 ${hours(p.scheduled_minutes)}</div>${(p.shifts || []).map((x) => `<div class="shift"><div class="row"><b>${x.shift_date}　${String(x.scheduled_start || "").slice(0, 5)}〜${String(x.scheduled_end || "").slice(0, 5)}</b><span>${esc(data.stores.find((s) => s.id === x.store_id)?.name || "")}</span></div><div class="muted">${x.status === "completed" ? "確定 " + dt(x.clock_in) + "〜" + dt(x.clock_out) + (x.base_pay != null ? " ／ 基本給概算 " + yen(x.base_pay) : "") : "勤怠未確定"}</div>${x.clock_in_face_attempt_id && x.clock_in_recorded_at ? `<div class="muted">顔確認開始から出勤時刻を採用。保存操作 ${dt(x.clock_in_recorded_at)}（要確認）</div>` : ""}<button class="btn" data-att="${x.id}" style="margin-top:7px">${preview ? "明細を見る" : x.status === "completed" ? "勤怠を修正" : "出退勤を入力"}</button>${!preview && x.status === "scheduled" && !x.clock_in ? ` <button class="btn" data-edit="${x.id}">予定を変更</button> <button class="btn" data-cancel="${x.id}">取消</button>` : ""}</div>`).join("")}</article>`,
               )
               .join("") ||
             '<div class="panel muted">対象スタッフがいません</div>';
@@ -482,11 +500,11 @@
                   `<option value="${p.id}">${esc(p.display_name)}</option>`,
               )
               .join("");
-            $("#newShift").disabled = !$("#staff").options.length;
+            $("#newShift").disabled = preview || !$("#staff").options.length;
             $("#msg").textContent = "";
             render();
             renderDates();
-            $("#exportAttendance").disabled = false;
+            $("#exportAttendance").disabled = preview;
           } catch (e) {
             if (version !== loadVersion) return;
             $("#msg").textContent = e.message;

@@ -15,6 +15,7 @@
     <header class="brand"><small>MACHI ORDER · STAFF</small><h1>スタッフログイン</h1></header>
     <form class="form" id="login-form">
       <p class="lead" id="login-lead">店舗スタッフ用の厨房・会計画面を開きます。</p>
+      <p id="payroll-preview" hidden><a href="/payroll-preview.html">ログインせずに勤怠・給与の見本を見る</a></p>
       <label class="field" for="email">メールアドレス</label>
       <input id="email" name="email" type="email" autocomplete="username" autocapitalize="none" required>
       <label class="field" for="password">パスワード</label>
@@ -32,6 +33,13 @@
     const nextUrl=new URL(next,location.origin);
     const isShirakibaru=next.startsWith('/kitchen-shirakibaru.html')||nextUrl.searchParams.get('store_id')==='2'||nextUrl.searchParams.get('store')==='shirakibaru';
     document.getElementById('login-lead').textContent=(isShirakibaru?'白木原店':'長浜店')+'のスタッフ画面を開きます。';
+    const forPayroll=nextUrl.origin===location.origin && ['/payroll','/payroll.html'].includes(nextUrl.pathname);
+    const loginLabel=forPayroll?'ログインして勤怠・給与を開く':'ログインして厨房を開く';
+    if(forPayroll){
+      document.getElementById('payroll-preview').hidden=false;
+      document.getElementById('login-lead').textContent='店長用のシフト・勤怠・給与画面を開きます。';
+      document.getElementById('submit').textContent=loginLabel;
+    }
     function saveSession(j){
       localStorage.setItem('machi_access_token',j.access_token);
       localStorage.setItem('mo_staff_token',j.access_token);
@@ -44,7 +52,7 @@
         const r=await fetch(SUPABASE+'/auth/v1/token?grant_type=password',{method:'POST',headers:{apikey:KEY,'Content-Type':'application/json'},body:JSON.stringify({email:document.getElementById('email').value.trim(),password:document.getElementById('password').value})});
         const j=await r.json().catch(()=>({}));if(!r.ok){const raw=j.error_description||j.msg||'';throw Error(/invalid login credentials/i.test(raw)?'メールアドレスまたはパスワードを確認してください。登録したメールアドレスか分からない場合は店舗責任者に確認してください。パスワードが不明な場合は、下の「パスワードを再設定する」を押してください。':raw||'メールアドレスまたはパスワードを確認してください。')}
         saveSession(j);location.replace(next);
-      }catch(err){m.textContent=err.message||'ログインできませんでした';b.disabled=false;b.textContent='ログインして厨房を開く'}
+      }catch(err){m.textContent=err.message||'ログインできませんでした';b.disabled=false;b.textContent=loginLabel}
     });
     document.getElementById('reset').addEventListener('click',async()=>{
       const b=document.getElementById('reset'),m=document.getElementById('message'),email=document.getElementById('email').value.trim();

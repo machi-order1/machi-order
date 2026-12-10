@@ -18,6 +18,18 @@ async function add(src, dest) {
 for (const entry of await readdir(root, { withFileTypes: true })) {
   if (entry.isFile() && allowed.has(extname(entry.name))) await add(join(root, entry.name), entry.name)
 }
+// The public read-only example uses the payroll page layout with local fixtures only.
+const payroll = await readFile(join(out, 'payroll.html'), 'utf8')
+const preview = payroll
+  .replace('<head>', `<head>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">`)
+  .replace('<title>シフト・勤怠・給与', '<title>閲覧用見本｜シフト・勤怠・給与')
+  .replace('<script src="/machi-ui-config.js"></script>', '<script src="/payroll-example.js"></script>')
+  .replace('<body>', '<body data-payroll-preview>')
+if (!preview.includes('<body data-payroll-preview>') || !preview.includes('src="/payroll-example.js"') || !preview.includes("connect-src 'none'"))
+  throw Error('Payroll preview is missing its read-only setup')
+await writeFile(join(out, 'payroll-preview.html'), preview)
+copied.push('payroll-preview.html')
 async function copyAssets(dir, prefix) {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     const relative = join(prefix, entry.name), source = join(dir, entry.name)
