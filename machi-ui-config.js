@@ -114,9 +114,13 @@ document.addEventListener('DOMContentLoaded',()=>{
 document.addEventListener('DOMContentLoaded',()=>{
  if(location.pathname!=='/staff.html'&&location.pathname!=='/staff')return;
  const grid=document.querySelector('.grid'),shift=grid?.querySelector('a[href="/my-shifts.html"]');
- if(!grid||!shift||grid.querySelector('a[href="/attendance-kiosk.html?mode=trial"]'))return;
+ if(!grid||!shift||grid.querySelector('a[href="/attendance-kiosk.html"]'))return;
  const link=document.createElement('a');
- link.className='mo-card tile';link.href='/attendance-kiosk.html?mode=trial';
- link.innerHTML='<i>⏱</i><b>勤怠打刻</b><small>顔打刻の練習・勤務用PIN打刻</small>';
+ link.className='mo-card tile';link.href='/attendance-kiosk.html';
+ link.innerHTML='<i>⏱</i><b>勤怠打刻</b><small>店舗タブレットで出勤・休憩・退勤</small>';
  grid.insertBefore(link,shift);
+ const pay=document.createElement('a');
+ pay.className='mo-card tile';pay.href='/my-payslips.html';
+ pay.innerHTML='<i>¥</i><b>自分の給与明細</b><small>月別の支給・控除・差引支給額</small>';
+ grid.insertBefore(pay,shift);
 });

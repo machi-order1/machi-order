@@ -192,7 +192,7 @@
         }
       }
     </style>
-  </head>
+  <link rel="stylesheet" href="/payslips.css"></head>
   <body>
     <header class="top">
       <a href="/staff-management.html">← スタッフ名簿</a>
@@ -219,6 +219,9 @@
           ＋ シフトを追加
         </button>
       </section>
+      <section class="panel" aria-labelledby="storeTotalsTitle"><h2 id="storeTotalsTitle">店舗別の月間人件費</h2>
+        <div class="sl-scroll"><table class="sl-table"><thead><tr><th>店舗</th><th>対象人数</th><th>実働</th><th>基本給見込み</th><th>発行済</th><th>総支給額</th><th>会社負担分</th><th>発行分の人件費</th></tr></thead><tbody id="storeTotals"></tbody></table></div>
+        <p class="muted">発行分の人件費は、発行済みの給与明細の総支給額と会社負担分の合計です。未発行分は基本給見込みで確認できます。</p></section>
       <h2 class="history-heading" id="historyTitle" aria-live="polite"></h2>
       <p id="coverage" class="muted" role="status"></p>
       <section class="summary">
@@ -312,6 +315,15 @@
         </div>
       </div>
     </div>
+    <dialog id="slDialog"><h2 id="slTitle"></h2><p id="slNotice"></p><div id="slRead"></div>
+      <div class="sl-actions"><button class="btn" id="slPrintButton">印刷・PDF保存</button><button class="btn" id="slRevise">訂正明細を作成</button></div>
+      <form id="slForm"><label>支払日<input id="slPaid" type="date" required></label>
+      <label>手当・控除・会社負担の内訳</label><div id="slItems"></div><button id="slAdd" class="btn" type="button">＋ 項目を追加</button><p id="slNet"></p>
+      <label id="slReasonLabel">訂正理由<input id="slReason" maxlength="300"></label>
+      <label><input type="checkbox" id="slConfirm" required style="width:auto;min-height:0"> 勤怠・割増・手当・控除を照合しました</label>
+      <button class="btn red" id="slSubmit">確定して本人に公開</button></form>
+      <p id="slErrors" role="alert"></p><button class="btn" id="slClose">閉じる</button></dialog>
+    <div class="sl-print" id="slPrint"></div><script src="/payslips.js"></script><script src="/payroll-issue.js"></script>
     <script>
       (async () => {
         if (payrollPreview) {
@@ -467,6 +479,7 @@
         }
         function render() {
           const people = visiblePeople();
+          MachiPayManager.renderTotals(data);
           const selection = $("#person").selectedOptions[0]?.textContent || "全スタッフ";
           $("#historyTitle").textContent = monthLabel(data.month) + "分　" + selection;
           const shifts = people.flatMap(p => p.shifts || []);
@@ -537,8 +550,11 @@
               <span class="badge">${esc(terms)}</span></div><div style="text-align:right"><div class="pay">${hasAmount ? yen(p.actual_pay) : "—"}</div>
               <div class="muted">予定 ${hasAmount ? yen(p.scheduled_pay) : "—"}</div></div></div>
               <div class="muted">実働 ${hours(p.actual_minutes)} ／ 予定 ${hours(p.scheduled_minutes)}</div>
+              ${MachiPayManager.buttons(p,data)}
               ${details || '<p class="muted">勤務記録なし</p>'}</article>`;
           }).join("");
+          document.querySelectorAll("[data-slip-person]").forEach(b=>b.onclick=()=>MachiPayManager.open(
+            data.staff.find(p=>p.id===Number(b.dataset.slipPerson)),data.stores.find(s=>s.id===Number(b.dataset.slipStore)),data,preview,api,load));
           document
             .querySelectorAll("[data-att]")
             .forEach(
@@ -560,6 +576,7 @@
           for (const id of ["#actualPay", "#scheduledPay", "#actualHours", "#scheduledHours"])
             $(id).textContent = "—";
           $("#newShift").disabled = true;
+          $("#storeTotals").replaceChildren();
           $("#list").innerHTML = "";
           $("#dateList").innerHTML = "";
           $("#attendanceAlerts").hidden = true;
@@ -569,7 +586,7 @@
             data = fresh;
             if (!loadedStores) {
               $("#store").innerHTML =
-                '<option value="">全店舗（会社合計）</option>' +
+                '<option value="">閲覧できる全店舗</option>' +
                 data.stores
                   .map((s) => `<option value="${s.id}">${esc(s.name)}</option>`)
                   .join("");

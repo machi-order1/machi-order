@@ -1,0 +1,32 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>自分の給与明細｜MACHI ORDER</title>
+<link rel="stylesheet" href="/payslips.css"><style>*{box-sizing:border-box}body{background:#f5f4ef;color:#1b211e;font:16px/1.6 system-ui,sans-serif;margin:0}main{max-width:820px;margin:auto;padding:20px}h1{margin:8px 0}button,select{font:inherit;color:inherit;padding:8px 12px;border:1px solid #b9bcb6;background:white;border-radius:8px}button{cursor:pointer}small,a{color:#365449}output{display:block;margin:16px 0}.controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}</style></head>
+<body><main><a href="/staff.html" id="back">← マイページ</a><h1>自分の給与明細</h1><p id="notice"></p>
+<div class="controls"><label>対象月 <select id="months"></select></label><button id="print" hidden>印刷・PDF保存</button></div><output id="status" aria-live="polite"></output><section id="records"></section></main><div class="sl-print" id="printArea"></div>
+<script src="/payslips.js"></script><script>
+(async()=>{
+const $=id=>document.getElementById(id), preview=new URLSearchParams(location.search).get("preview")==="1";
+const tok=()=>localStorage.machi_access_token||localStorage.mo_staff_token||"";
+const login=()=>location.replace("/login.html?next=/my-payslips.html");
+if(preview){$("back").hidden=true;$("notice").textContent="個人用画面の見本です。表示する給与と勤務記録は架空です。";await import("/payroll-example.js")}
+else{if(!tok()){login();return}await import("/machi-ui-config.js")}
+const now=new Date(Date.now()+9*3600000),month=now.toISOString().slice(0,7);
+for(let n=0;n<=60;n++){const d=new Date(month+"-01T00:00:00Z");d.setUTCMonth(d.getUTCMonth()-n);
+ const v=d.toISOString().slice(0,7);$("months").add(new Option(d.getUTCFullYear()+"年"+(d.getUTCMonth()+1)+"月",v))}
+if(preview)$("months").selectedIndex=1;
+let version=0;
+async function load(){
+ const seq=++version, m=$("months").value;$("records").replaceChildren();$("print").hidden=true;$("status").textContent="読み込み中…";
+ try{let slips;
+ if(preview)slips=window.payrollExample(1,m,month,now.getUTCDate()).slips.filter(r=>r.staff_id===1);
+ else{const r=await fetch("https://tejglrlkaqolbghoagqj.supabase.co/functions/v1/payroll-api?view=mine&month="+m,{headers:{Authorization:"Bearer "+tok()},cache:"no-store"});
+ if(r.status===401){login();return}const body=await r.json();if(!r.ok)throw Error(body.error||"明細を取得できませんでした");slips=body.slips}
+ if(seq!==version)return;
+ $("status").textContent=slips.length?"発行済み "+slips.length+"件　 総支給 "+MachiPayslips.yen(slips.reduce((n,r)=>n+r.statement.gross,0))+" ／ 控除 "+MachiPayslips.yen(slips.reduce((n,r)=>n+r.statement.deductions,0))+" ／ 差引支給額の合計 "+MachiPayslips.yen(slips.reduce((n,r)=>n+r.statement.net,0)):"この月の発行済み給与明細はありません。";
+ $("records").innerHTML=slips.map(MachiPayslips.statement).join("");$("print").hidden=!slips.length;
+ }catch(e){if(seq===version)$("status").textContent=e.message}
+}
+$("months").onchange=load;$("print").onclick=()=>{const a=$("printArea");a.innerHTML=$("records").innerHTML;a.querySelectorAll("details").forEach(d=>d.open=true);a.classList.add("active");window.print()};
+window.addEventListener("afterprint",()=>{$("printArea").replaceChildren();$("printArea").classList.remove("active")});
+window.addEventListener("pageshow",e=>{if(e.persisted&&!preview)location.reload()});await load();
+})();
+</script></body></html>

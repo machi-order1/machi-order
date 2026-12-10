@@ -159,7 +159,7 @@
       <div class="clock" id="clock"></div>
       <p class="muted" id="arrival-note" role="status" hidden></p>
       <section class="card hide" id="face-panel">
-        <h2>カメラで顔を確認 <small>試験運用</small></h2>
+        <h2>カメラで顔を確認 </h2>
         <p class="muted">表示された名前を確認してから出勤・休憩・退勤を押してください。顔が読めない時は名前と暗証番号を使えます。</p>
         <video id="face-video" autoplay muted playsinline hidden style="width:100%;max-height:300px;object-fit:cover;border-radius:14px;transform:scaleX(-1)"></video>
         <p id="face-message" role="status" aria-live="polite"></p>
@@ -306,7 +306,7 @@
           if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
         }
         let pinAttempt = null, punchRequest = null;
-        $("#mode-notice").textContent = trial ? "顔打刻の練習 ｜ 給与への反映はありません" : "勤務記録用 ｜ 名前と暗証番号で打刻";
+        $("#mode-notice").textContent = trial ? "顔打刻の練習 ｜ 給与への反映はありません" : "勤務記録用 ｜ 顔を確認して打刻。読み取れない時は名前と暗証番号を選択";
         let roster = [],
           selected = null,
           pin = "",
@@ -395,7 +395,7 @@
           session++;
           window.MachiFace?.reset();
           $("#face-panel").hidden = false;
-          $("#face-panel").classList.toggle("hide", !trial);
+          $("#face-panel").classList.remove("hide");
           $("#face-settings").classList.add("hide");
           $("#pin").value = "";
           $("#requests").classList.add("hide");
@@ -431,7 +431,7 @@
           if (startCamera !== true && !keepArrival) { $("#arrival-note").hidden = true; if (trial) window.MachiArrivalReports?.reset(); }
           $("#face-message").textContent = "";
           setMsg("");
-          if (trial && startCamera === true && roster.length) window.MachiFace?.start();
+          if (startCamera === true && roster.length) window.MachiFace?.start();
         }
         function renderStatus() {
           const c = snapshot.current || {},
@@ -441,7 +441,7 @@
           $("#pin-card").classList.add("hide");
           $("#status").classList.remove("hide");
           $("#actions").classList.remove("hide");
-          $("#face-settings").classList.toggle("hide", !pin || !trial);
+          $("#face-settings").classList.toggle("hide", !pin);
           $("#state").textContent = !working
             ? "未出勤"
             : onBreak
@@ -471,7 +471,7 @@
           try {
             $("#open").disabled = true;
             if (trial && $("#arrival-note").hidden) markArrival();
-            pinAttempt = trial ? await window.MachiFace?.firstAttempt() : null;
+            pinAttempt = await window.MachiFace?.firstAttempt();
             snapshot = await api("POST", {
               action: "status", trial,
               staff_id: selected.id,
@@ -524,7 +524,7 @@
             .forEach((b) => (b.disabled = true));
           try {
             setMsg("記録しています。完了表示をお待ちください");
-            if (trial && (!punchRequest || punchRequest.action !== action)) {
+            if (!punchRequest || punchRequest.action !== action) {
               punchRequest = { action, id: crypto.randomUUID() };
             }
             const receipt = await api("POST", { action, trial, request_id: punchRequest?.id, staff_id: selected.id,
@@ -637,7 +637,7 @@
             roster = j.staff || [];
             if (trial) window.MachiArrivalReports?.registered(j.device_id);
             $("#device").textContent = j.device_name;
-            showRoster(trial);
+            showRoster(true);
           } catch (e) {
             if (e.status === 401) {
               localStorage.removeItem("machi_kiosk_token");

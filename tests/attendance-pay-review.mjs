@@ -19,7 +19,8 @@ const completed = {
 const former = { ...hourly, id: 4, auth_user_id: 'former', active: false, staff_store_assignments: [] };
 const fixed = { ...hourly, id: 5, auth_user_id: 'fixed', employment_type: 'fixed_salary', monthly_salary: 200000 };
 const db = {
-  store_memberships: { data: { store_id: 1 } },
+  store_memberships: { data: [{ store_id: 1, role: 'owner' }] },
+  staff_store_payslips: {data: []},
   staff_roster: { data: [hourly, former, fixed] },
   work_shifts: { data: [
     completed,
@@ -88,4 +89,32 @@ db.work_shifts.data = [];
 const empty = await view('', '2021-12');
 assert.equal(get(empty, 5).actual_pay, null, 'never infer a past salary from current terms');
 assert.ok(empty.staff_options.some(p => p.id === former.id), 'former employees stay searchable');
+db.store_memberships.data=[{store_id:1,role:'manager'}];
+db.work_shifts.data=[completed];
+const restricted=await view();
+assert.deepEqual(restricted.stores.map(s=>s.id),[1]);
+assert.deepEqual(restricted.store_totals.map(s=>s.id),[1]);
+assert.equal((await serve(new Request('https://example.test?month=2026-12&store_id=2'))).status,403);
 console.log('Payroll totals, breaks, open punches, saved rates, departed staff and fixed salaries pass.');
+
+// The personal view resolves the roster ID from the signed-in subject, including when a request contains another ID.
+const conditions=[];
+const sample={staff_id:3,store_id:1,revision:2,statement:{staff:'Sample',items:[{kind:'employer',amount:10},{kind:'addition',amount:20}],employer:10,reason:'internal'}};
+function personalDb(person) {
+  const data={staff_roster:person,staff_store_payslips: [sample,{...sample,revision:1}]};
+  return {auth:{getUser:async()=>({data:{user:{id:'individual'}}})},from(name){
+    const q=new Proxy({}, {get(_,key){if(key==='then')return resolve=>resolve({data:data[name]});
+      return (...args)=>{if(key==='eq')conditions.push([name,...args]);return q}}});return q;
+  }};
+}
+function loginAs(db){new Function('Deno','createClient',stripTypeScriptTypes(source))(
+  {serve:h=>{serve=h},env:{get:()=>''}},()=>db);}
+loginAs(personalDb({id:3}));
+const mine=await(await serve(new Request('https://example.test?view=mine&month=2026-11&staff_id=777'))).json();
+assert.ok(conditions.some(x=>JSON.stringify(x)===JSON.stringify(['staff_roster','auth_user_id','individual'])));
+assert.ok(conditions.some(x=>JSON.stringify(x)===JSON.stringify(['staff_store_payslips','staff_id',3])));
+assert.equal(mine.slips.length,1);
+assert.equal(mine.slips[0].statement.employer,undefined);assert.equal(mine.slips[0].statement.reason,undefined);
+assert.deepEqual(mine.slips[0].statement.items,[{kind:'addition',amount:20}]);
+loginAs(personalDb(null));
+assert.equal((await serve(new Request('https://example.test?view=mine&month=2026-11'))).status,403);

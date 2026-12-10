@@ -1,7 +1,7 @@
 // Fictitious records only. Demo data is generated for the month being viewed.
 window.payrollExample = function (storeId, month, currentMonth, currentDay) {
   const stores = [{ id: 1, name: "長浜店" }, { id: 2, name: "白木原店" }];
-  const options = stores.filter(s => !storeId || s.id === storeId).map(s => ({
+  const options = stores.map(s => ({
     id: s.id, display_name: s.id === 1 ? "見本スタッフ A" : "見本スタッフ B", active: true,
   }));
   const wage = 1150;
@@ -33,5 +33,12 @@ window.payrollExample = function (storeId, month, currentMonth, currentDay) {
       actual_pay: paidShifts * pay, scheduled_pay: shifts.length * pay,
     };
   });
-  return { month, store_id: storeId || null, stores, staff, staff_options: options };
+  const slips = staff.filter(p=>p.shifts.length && month<currentMonth).map(p=>MachiPayslips.example(p,stores.find(s=>s.id===p.id),month));
+  const store_totals = stores.map(s=>{
+    const p=staff.find(p=>p.id===s.id), slip=slips.find(r=>r.store_id===s.id);
+    return {...s,people:p.shifts.length?1:0,minutes:p.actual_minutes,estimate:p.shifts.length?p.actual_pay:null,
+      issued:slip?1:0,gross:slip?.statement.gross||0,employer:slip?.statement.employer||0};
+  });
+  const picked=staff.filter(p=>!storeId||p.id===storeId);
+  return { month, store_id: storeId || null, stores, staff:picked, staff_options: options.filter(p=>!storeId||p.id===storeId),store_totals,slips };
 };

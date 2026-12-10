@@ -34,10 +34,15 @@
     const isShirakibaru=next.startsWith('/kitchen-shirakibaru.html')||nextUrl.searchParams.get('store_id')==='2'||nextUrl.searchParams.get('store')==='shirakibaru';
     document.getElementById('login-lead').textContent=(isShirakibaru?'白木原店':'長浜店')+'のスタッフ画面を開きます。';
     const forPayroll=nextUrl.origin===location.origin && ['/payroll','/payroll.html'].includes(nextUrl.pathname);
-    const loginLabel=forPayroll?'ログインして勤怠・給与を開く':'ログインして厨房を開く';
+    const forMyPay=nextUrl.origin===location.origin && ['/my-payslips','/my-payslips.html'].includes(nextUrl.pathname);
+    const loginLabel=forMyPay?'ログインして自分の給与明細を開く':forPayroll?'ログインして勤怠・給与を開く':'ログインして厨房を開く';
     if(forPayroll){
       document.getElementById('payroll-preview').hidden=false;
       document.getElementById('login-lead').textContent='店長用のシフト・勤怠・給与画面を開きます。';
+      document.getElementById('submit').textContent=loginLabel;
+    }
+    if(forMyPay){
+      document.getElementById('login-lead').textContent='自分の給与明細を見るには、個人用のスタッフアカウントでログインしてください。';
       document.getElementById('submit').textContent=loginLabel;
     }
     function saveSession(j){
