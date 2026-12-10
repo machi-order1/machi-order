@@ -9,7 +9,17 @@
     <meta name="robots" content="noindex,nofollow" />
     <title>シフト・勤怠・給与｜MACHI ORDER</title>
     <link rel="stylesheet" href="/machi-design-system.css" />
-    <script src="/machi-ui-config.js"></script>
+    <script>
+      // Pick the entry point before any session or API code is loaded.
+      const payrollPreview = new URLSearchParams(location.search).get("preview") === "1";
+      if (payrollPreview) {
+        const policy = document.createElement("meta");
+        policy.httpEquiv = "Content-Security-Policy";
+        policy.content = "connect-src 'none'; form-action 'none'; base-uri 'none'";
+        document.head.appendChild(policy);
+        document.title = "閲覧用見本｜" + document.title;
+      }
+    </script>
     <style>
       * {
         box-sizing: border-box;
@@ -286,7 +296,12 @@
       </div>
     </div>
     <script>
-      (() => {
+      (async () => {
+        if (payrollPreview) {
+          await import("/payroll-example.js");
+        } else {
+          await import("/machi-ui-config.js");
+        }
         const API =
             "https://tejglrlkaqolbghoagqj.supabase.co/functions/v1/payroll-api",
           $ = (s) => document.querySelector(s),
@@ -312,7 +327,7 @@
           editingAttendance = null,
           loadedStores = false,
           loadVersion = 0;
-        const preview = document.body.hasAttribute("data-payroll-preview");
+        const preview = payrollPreview;
         if (!preview && !tok()) {
           location.replace("/login.html?next=/payroll.html");
           return;
