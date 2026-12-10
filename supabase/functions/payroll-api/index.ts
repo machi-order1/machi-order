@@ -91,6 +91,12 @@ Deno.serve(async (req: Request) => {
       companyAdmin = memberships.some((m: any) => ["owner","admin"].includes(m.role) && companyStoreIds.includes(m.store_id)),
       stores = (companyStores || []).filter((s: any) => companyAdmin || memberships.some((m: any) => m.store_id === s.id)),
       storeIds = stores.map((x: any) => x.id);
+    if (req.method === "GET" && url.searchParams.get("view")==="store-history") {
+      const end=new Date(Date.now()+9*3600000).toISOString().slice(0,7)+"-01";
+      const {data,error}=await sb.rpc("monthly_store_payslip_history",{p_stores:storeIds,p_end:end});
+      if(error) throw error;
+      return O({stores,rows:data||[]});
+    }
     if (req.method === "GET") {
       const u = new URL(req.url),
         month =
