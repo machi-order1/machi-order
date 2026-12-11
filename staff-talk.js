@@ -4,6 +4,7 @@ const preview=params.get("preview")==="1";
 const token=()=>localStorage.machi_access_token||localStorage.mo_staff_token;
 const api="https://tejglrlkaqolbghoagqj.supabase.co/functions/v1/staff-talk";
 let initialPeer=params.get("peer");
+let groupDraft=params.get("group")==="1" && !initialPeer;
 const applications=new Set();
 const examplePosts=new Map(), confirmed=new Set();
 let version=0,busy=false,people=[],nonce=null,nonceKey="";
@@ -127,6 +128,10 @@ async function storeChanged(){
   if(stamp!==version)return;
   for(const [id,name] of [["","店舗グループ"],...people.map(p=>[p.id,p.name])]){
     const opt=new Option(name,id);opt.dataset.label=name;$("room").add(opt);
+  }
+  if(groupDraft){
+    if(String($("store").value)===params.get("store_id"))$("body").value=(params.get("draft")||"").slice(0,2000);
+    groupDraft=false;
   }
   if(initialPeer){
     if(people.some(p=>p.id===initialPeer)){
