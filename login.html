@@ -43,6 +43,12 @@
       document.getElementById('submit').textContent=loginLabel;
     }
     if(forEvening){
+      const previewLink=document.querySelector('#payroll-preview a');
+      const previewUrl=new URL(nextUrl);
+      previewUrl.searchParams.set('preview','1');
+      previewLink.href=previewUrl.pathname+previewUrl.search;
+      previewLink.textContent='入力せずに夜のシフトを見る（テスト用）';
+      previewLink.parentElement.hidden=false;
       document.getElementById('login-lead').textContent='店長用の夜のシフト管理を開きます。';
       document.getElementById('submit').textContent=loginLabel;
     }
