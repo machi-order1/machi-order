@@ -159,7 +159,8 @@ function drawWeek(){
   const rows=$("week-rows");
   rows.replaceChildren();
   $("week").hidden=false;
-  $("slot-detail").hidden=true;
+  let selected=null, expansion=null;
+  $("range").textContent=[board.days[0],board.days.at(-1)].map(d=>d.work_date.slice(5).replace("-","/")).join(" 〜 ");
   for(const [i,day] of board.days.entries()){
     const date=day.work_date,row=node("tr");
     row.append(node("th",date.slice(5).replace("-","/")+" "+weekday(date)));
@@ -169,15 +170,29 @@ function drawWeek(){
     const maxMissing=Math.max(0,...lunch.map(b=>b.missing));
     const lunchNeedsTrainer=lunch.some(b=>b.trainerMissing);
     const worst=lunch.find(b=>b.trainerMissing)||lunch.slice().sort((a,b)=>b.missing-a.missing||b.need-a.need)[0];
-    const lunchLabel=lunchNeedsTrainer?"指導担当不足":maxMissing?maxMissing+"人不足":"充足";
+    const lunchLabel=lunchNeedsTrainer?"指導者なし":maxMissing?maxMissing+"人不足":"充足";
     const nightLabel=night.gaps[0]?.roles.join("・");
     function cell(title,subtitle,style,open){
       const td=node("td"),b=node("button",title,"slot "+style);
-      b.append(node("small",subtitle));b.onclick=open;td.append(b);row.append(td);
+      b.append(node("small",subtitle));b.setAttribute("aria-expanded","false");
+      b.onclick=()=>{
+        const closing=selected===b;
+        if(expansion)expansion.remove();
+        if(selected)selected.setAttribute("aria-expanded","false");
+        selected=null;expansion=null;
+        if(closing)return;
+        selected=b;b.setAttribute("aria-expanded","true");
+        expansion=node("tr",null,"inline-detail");const td=node("td");td.colSpan=3;
+        const box=node("section");td.append(box);expansion.append(td);row.after(expansion);
+        open(box);
+        if(row.getBoundingClientRect().top<0)row.scrollIntoView({block:"start"});
+      };td.append(b);row.append(td);
     }
-    function detail(period){
-      const box=$("slot-detail");box.replaceChildren(node("h2",date+"（"+weekday(date)+"）"+period));
-      box.hidden=false;
+    function detail(period,box){
+      const heading=node("h2",date+"（"+weekday(date)+"）"+period);
+      const close=node("button","閉じる");
+      close.onclick=()=>{const trigger=selected;trigger.click();trigger.focus({preventScroll:true});};
+      heading.append(close);box.append(heading);
       if(period==="昼"){
         for(const b of lunch){
           const names=b.people.map(p=>p.name).join("・")||"未配置";
@@ -201,13 +216,13 @@ function drawWeek(){
           if(!night.gaps.length)box.append(node("p","必要な担当がそろっています"));
         }
         const edit=node("button","この日の夜の設定を開く");
-        edit.onclick=()=>{const card=$("days").children[i];const settings=card.querySelector("details");if(settings)settings.open=true;card.scrollIntoView();};
+        edit.onclick=()=>{$("all-days").open=true;const card=$("days").children[i];const settings=card.querySelector("details");if(settings)settings.open=true;card.scrollIntoView();};
         box.append(edit);
       }
-      box.focus({preventScroll:true});box.scrollIntoView({block:"start"});
+
     }
-    cell(lunch.length?lunchLabel:"枠なし",worst?worst.people.length+" / "+worst.need+"人":"",!lunch.length?"off":maxMissing||lunchNeedsTrainer?"short":"full",()=>detail("昼"));
-    cell(nightOff?"休止":nightLabel?(night.relevant.length?"担当不足":"未配置"):"充足",nightOff?"":nightLabel||modes[day.mode],nightOff?"off":nightLabel?"short":"full",()=>detail("夜"));
+    cell(lunch.length?lunchLabel:"枠なし",lunchNeedsTrainer?"新人を配置":worst?worst.people.length+" / "+worst.need+"人":"",!lunch.length?"off":lunchNeedsTrainer||lunch.some(b=>!b.people.length)?"urgent":maxMissing?"short":"full",box=>detail("昼",box));
+    cell(nightOff?"休止":nightLabel?(night.relevant.length?"担当不足":"未配置"):"充足",nightOff?"":nightLabel||modes[day.mode],nightOff?"off":nightLabel&&(!night.relevant.length||night.gaps.some(g=>g.roles.some(r=>r.startsWith("指導担当"))))?"urgent":nightLabel?"short":"full",box=>detail("夜",box));
     rows.append(row);
   }
 }
@@ -221,6 +236,14 @@ function candidateList(box,date,start,end,role){
   });
   const order=["勤務希望あり","未回答","希望時間外","休み希望","配置済み"];
   candidates.sort((a,b)=>order.indexOf(a.status)-order.indexOf(b.status));
+  const willing=candidates.filter(c=>c.status==="勤務希望あり").length;
+  box.append(node("p","この時間に勤務希望を出している候補： "+willing+"人"));
+  if(!willing && date>=today){
+    const link=node("a","店舗グループでこの枠を募集する");
+    const q=new URLSearchParams({store_id:board.store,group:"1",draft:date+"（"+weekday(date)+"）"+start+"〜"+end+"、"+role+"で入れる方は返信をお願いします。"});
+    if(preview)q.set("preview","1");
+    link.href="/staff-talk.html?"+q;box.append(link);
+  }
   for(const {person,status} of candidates){
     const line=node("p",person.name+"　"+status+"　");
     if(person.user&&["勤務希望あり","未回答"].includes(status)&&date>=today){
@@ -254,7 +277,7 @@ function render() {
 }
 async function load(feedback="") {
   const id=++requestId, store=$("store").value || new URLSearchParams(location.search).get("store_id") || "",date=$("from").value;
-  $("week").hidden=$("slot-detail").hidden=true;
+  $("week").hidden=true;$("all-days").open=false;
   $("days").replaceChildren();$("policy").hidden=$("people").hidden=true;message("読み込み中…");
   try {
     if(!date)throw Error("表示開始日を選んでください。");
@@ -266,7 +289,7 @@ async function load(feedback="") {
       if(!response.ok){if(response.status===401 && id===requestId){preview=true;$("login").hidden=false;return load();}throw Error(fresh.error||"読み込みできませんでした");}
     }
     if(id!==requestId)return;board=fresh;render();
-    message(preview?"テスト表示中 · 架空のシフトで画面を確認できます。":feedback);
+    message(preview?"見本のシフトを表示中":feedback);
   }catch(error){if(id===requestId)message((feedback?feedback+" ":"")+error.message);}
 }
 const initialDate=new URLSearchParams(location.search).get("from")||"";
@@ -274,14 +297,6 @@ $("from").value=/^\d{4}-\d{2}-\d{2}$/.test(initialDate)?initialDate:today;
 $("from").onchange=$("store").onchange=()=>load();
 $("prev").onclick=()=>{$("from").value=add($("from").value,-7);load();};
 $("next").onclick=()=>{$("from").value=add($("from").value,7);load();};
-$("preview-settings").onclick=event=>{
-  const card=$("days").firstElementChild;
-  if(!card)return;
-  event.preventDefault();
-  const settings=card.querySelector("details");
-  if(settings)settings.open=true;
-  card.scrollIntoView({block:"start"});
-};
 if(!token())preview=true;
 if(preview){$("login").hidden=false;load();}
 else {await import("./machi-ui-config.js");load();}
