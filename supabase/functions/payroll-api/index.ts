@@ -1,3 +1,4 @@
+import { eveningBoard } from "./evening.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.95.0";
 const H = {
   "Access-Control-Allow-Origin": "*",
@@ -91,6 +92,14 @@ Deno.serve(async (req: Request) => {
       companyAdmin = memberships.some((m: any) => ["owner","admin"].includes(m.role) && companyStoreIds.includes(m.store_id)),
       stores = (companyStores || []).filter((s: any) => companyAdmin || memberships.some((m: any) => m.store_id === s.id)),
       storeIds = stores.map((x: any) => x.id);
+    if (req.method === "GET" && url.searchParams.get("view") === "evening") {
+      const selected = url.searchParams.get("store");
+      const store = selected ? Number(selected) : stores[0]?.id;
+      if (!storeIds.includes(store)) return O({error:"店舗権限がありません"},403);
+      const start = url.searchParams.get("date") || "";
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) return O({error:"日付を確認してください"},400);
+      return O({stores,store,...await eveningBoard(sb,store,start)});
+    }
     if (req.method === "GET" && url.searchParams.get("view")==="store-history") {
       const end=new Date(Date.now()+9*3600000).toISOString().slice(0,7)+"-01";
       const {data,error}=await sb.rpc("monthly_store_payslip_history",{p_stores:storeIds,p_end:end});
@@ -250,6 +259,14 @@ Deno.serve(async (req: Request) => {
     }
     if (req.method !== "POST") return O({ error: "未対応の操作です" }, 405);
     const b = await req.json();
+    if (["evening_rule","evening_template","evening_skill","evening_assign"].includes(b.action)) {
+      const store = Number(b.store_id);
+      if (!storeIds.includes(store)) return O({error:"店舗権限がありません"},403);
+      const procedure = b.action === "evening_assign" ? "assign_evening_shift" : "save_evening_staffing";
+      const {error} = await sb.rpc(procedure,{p_store:store,p_actor:user.id,p_body:b});
+      if (error) return O({error:error.message},409);
+      return O({ok:true});
+    }
     if (b.action === "issue_payslip") {
       if (!storeIds.includes(Number(b.store_id))) return O({error:"店舗権限がありません"},403);
       const {data,error}=await sb.rpc("issue_store_payslip",{p_actor:user.id,p_staff:b.staff_id,p_store:b.store_id,
