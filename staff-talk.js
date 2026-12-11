@@ -3,6 +3,7 @@ const params=new URLSearchParams(location.search);
 const preview=params.get("preview")==="1";
 const token=()=>localStorage.machi_access_token||localStorage.mo_staff_token;
 const api="https://tejglrlkaqolbghoagqj.supabase.co/functions/v1/staff-talk";
+let initialPeer=params.get("peer");
 const applications=new Set();
 const examplePosts=new Map(), confirmed=new Set();
 let version=0,busy=false,people=[],nonce=null,nonceKey="";
@@ -122,10 +123,16 @@ async function refresh(){
 async function storeChanged(){
   const stamp=++version;
   resetRoom();$("shifts").replaceChildren();$("room").replaceChildren();$("body").value="";$("send").disabled=true;
-  people=preview?[{id:"demo",name:"見本・店長"}]:await call("people");
+  people=preview?[{id:"demo",name:"見本・店長"},...["指導担当","新人","通常スタッフ","指導担当B"].map((name,i)=>({id:"demo-"+(i+1),name:"見本・"+name}))]:await call("people");
   if(stamp!==version)return;
   for(const [id,name] of [["","店舗グループ"],...people.map(p=>[p.id,p.name])]){
     const opt=new Option(name,id);opt.dataset.label=name;$("room").add(opt);
+  }
+  if(initialPeer){
+    if(people.some(p=>p.id===initialPeer)){
+      $("room").value=initialPeer;$("body").value=(params.get("draft")||"").slice(0,2000);
+    }else{tell("この店舗では指定した相手に個別連絡できません。宛先を確認してください。");}
+    initialPeer=null;
   }
   $("cover").href="/emergency-cover.html?store_id="+$("store").value;$("cover").hidden=true;
   $("send").disabled=false;await refresh();
@@ -157,7 +164,7 @@ $("push").onclick=async()=>{
 $("store").onchange=()=>storeChanged().catch(e=>tell(e.message));
 $("room").onchange=()=>{resetRoom();$("body").value="";refresh();};$("pending").onchange=refresh;
 async function init(){
-  if(!preview&&!token()){$("gate").hidden=false;return;}
+  if(!preview&&!token()){$("gate").querySelector("a").href="/login.html?"+new URLSearchParams({next:location.pathname+location.search});$("gate").hidden=false;return;}
   const stores=preview?[{id:1,name:"長浜店"},{id:2,name:"白木原店"}]:await call("stores");
   if(!stores.length)throw Error("所属店舗が登録されていません");
   for(const s of stores)$("store").add(new Option(s.name,s.id));
