@@ -4,7 +4,7 @@ import { stripTypeScriptTypes } from 'node:module';
 
 // Exercise the same GET handler used by the manager page with synthetic records.
 const file = new URL('../supabase/functions/payroll-api/index.ts', import.meta.url);
-const source = (await readFile(file, 'utf8')).replace(/^import .*;$/m, '');
+const source = (await readFile(file, 'utf8')).replace(/^import .*;$/gm, '');
 const assignment = store_id => ({ store_id, active: true });
 const hourly = {
   id: 3, employment_type: 'part_time', active: true, hourly_wage: 1150,
