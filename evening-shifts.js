@@ -1,7 +1,7 @@
 import {coverage,defaults,fits,modes,requiredRoles,roleNames,skills,validCounts} from "./evening-coverage.js";
 
 const $=id=>document.getElementById(id);
-const preview=new URLSearchParams(location.search).get("preview")==="1";
+let preview=new URLSearchParams(location.search).get("preview")==="1";
 const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Tokyo"}).format(new Date());
 const weekday=date=>"日月火水木金土"[new Date(date+"T12:00:00Z").getUTCDay()];
 function add(date,days) {
@@ -99,7 +99,7 @@ function dayCard(day) {
     for(const shift of relevant) card.append(node("p",(names.get(shift.staff_id)||"名簿を確認")+"　"+shift.start.slice(0,5)+"〜"+shift.end.slice(0,5)));
     if(day.mode==="closed")card.append(node("p","勤務予定が入っています。担当者の日程を確認してください。","gap"));
   }
-  if(date<today || preview)return card;
+  if(date<today)return card;
   const details=node("details");details.append(node("summary","体制を変更・担当を追加"));
   const rule=form("夜の体制"), mode=select({...modes,inherit:"個別指定を解除"},day.mode),
     applies=select({date:"この日だけ",weekday:"この日以降の毎週"+weekday(date)+"曜"},"date"), starts=time(day.starts),ends=time(day.ends);
@@ -147,9 +147,9 @@ function render() {
   $("controls").hidden=false;
   $("store").replaceChildren(...board.stores.map(s=>new Option(s.name,s.id)));
   $("store").value=String(board.store);
-  $("people").hidden=preview;
+  $("people").hidden=false;
   const firstDay=board.days[0];
-  $("policy").hidden=preview || firstDay.work_date<today;
+  $("policy").hidden=firstDay.work_date<today;
   $("policy-body").replaceChildren(node("p",firstDay.work_date+"から、この店舗の対象の体制に適用します。日別・曜日別に人数を指定した枠は、その設定を優先します。"),policyForm(firstDay));
   $("staff-list").replaceChildren(...board.staff.map(p=>{
     const el=node("form",null,"line staff-line"), choice=select(skills,p.skill);
@@ -158,6 +158,7 @@ function render() {
     return el;
   }));
   $("days").replaceChildren(...board.days.map(dayCard));
+  if(preview) document.querySelectorAll("form button[type=submit]").forEach(button=>button.disabled=true);
 }
 async function load(feedback="") {
   const id=++requestId, store=$("store").value || new URLSearchParams(location.search).get("store_id") || "",date=$("from").value;
@@ -169,10 +170,10 @@ async function load(feedback="") {
     else {
       const response=await fetch(api+"?"+new URLSearchParams({view:"evening",store,date}),{headers:{Authorization:"Bearer "+token()},cache:"no-store"});
       fresh=await response.json();
-      if(!response.ok){if(response.status===401)$("login").hidden=false;throw Error(fresh.error||"読み込みできませんでした");}
+      if(!response.ok){if(response.status===401 && id===requestId){preview=true;$("login").hidden=false;return load();}throw Error(fresh.error||"読み込みできませんでした");}
     }
     if(id!==requestId)return;board=fresh;render();
-    message(preview?"操作イメージの見本です。表示は架空のシフトです。":feedback);
+    message(preview?"テスト表示中 · 架空のシフトで画面を確認できます。":feedback);
   }catch(error){if(id===requestId)message((feedback?feedback+" ":"")+error.message);}
 }
 const initialDate=new URLSearchParams(location.search).get("from")||"";
@@ -181,8 +182,10 @@ $("from").onchange=$("store").onchange=()=>load();
 $("prev").onclick=()=>{$("from").value=add($("from").value,-7);load();};
 $("next").onclick=()=>{$("from").value=add($("from").value,7);load();};
 const loginUrl = new URL("/login.html", location.origin);
-loginUrl.searchParams.set("next", location.pathname + location.search);
+const liveUrl=new URL(location.href);
+liveUrl.searchParams.delete("preview");
+loginUrl.searchParams.set("next", liveUrl.pathname + liveUrl.search);
 $("login").querySelector("a").href = loginUrl.pathname + loginUrl.search;
-if(preview)load();
-else if(!token())$("login").hidden=false;
+if(!token())preview=true;
+if(preview){$("login").hidden=false;load();}
 else {await import("./machi-ui-config.js");load();}
