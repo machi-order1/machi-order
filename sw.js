@@ -34,3 +34,12 @@ self.addEventListener('fetch',event=>{
     return new Response('',{status:503,statusText:'Offline'});
   }));
 });
+
+self.addEventListener('push',event=>{
+  const data=event.data?.json()||{};
+  event.waitUntil(self.registration.showNotification('MACHI ORDER',{body:'スタッフ連絡に新着メッセージがあります。',tag:'staff-talk-'+Number(data.store),data:{store:Number(data.store)}}));
+});
+self.addEventListener('notificationclick',event=>{
+  event.notification.close();
+  event.waitUntil(self.clients.openWindow('/staff-talk.html?store_id='+Number(event.notification.data?.store)));
+});
