@@ -33,14 +33,14 @@ function button(text) { const el=node("button",text,"primary"); el.type="submit"
 function message(text){$("message").textContent=text;}
 function example(store,start) {
   const staff=[{id:1,name:"見本・指導担当",skill:"trainer"},{id:2,name:"見本・新人",skill:"trainee"},{id:3,name:"見本・通常スタッフ",skill:"support"}];
-  const days=Array.from({length:7},(_,i)=>({work_date:add(start,i),mode:store===1?"closed":["solo","training","pair","training","solo","solo","solo"][i],starts:store===1?"17:30":"18:00",ends:"22:00",source:i===1||i===3?"date":"default",trading_enabled:store!==1}));
+  const days=Array.from({length:7},(_,i)=>({work_date:add(start,i),mode:store===1?"closed":["solo","training","pair","training","solo","solo","solo"][i],starts:store===1?"17:00":"17:30",ends:"22:00",source:i===1||i===3?"date":"default",trading_enabled:store!==1}));
   if(store!==1) {
     days[4].mode="pair";
     days[4].role_counts={lead:1,trainer:0,support:2,trainee:0};
     days[4].source="weekday";
     days[4].custom_counts=true;
   }
-  const shifts=store===1?[]:[{date:start,staff_id:1,start:"18:00",end:"22:00"},{date:add(start,1),staff_id:1,start:"18:00",end:"22:00"},{date:add(start,1),staff_id:2,start:"18:00",end:"22:00"},{date:add(start,2),staff_id:1,start:"18:00",end:"22:00"}];
+  const shifts=store===1?[]:[{date:start,staff_id:1,start:"17:30",end:"22:00"},{date:add(start,1),staff_id:1,start:"17:30",end:"22:00"},{date:add(start,1),staff_id:2,start:"17:30",end:"22:00"},{date:add(start,2),staff_id:1,start:"17:30",end:"22:00"}];
   return {stores:[{id:1,name:"長浜店"},{id:2,name:"白木原店"}],store,days,shifts,staff};
 }
 async function save(body) {
