@@ -181,11 +181,14 @@ $("from").value=/^\d{4}-\d{2}-\d{2}$/.test(initialDate)?initialDate:today;
 $("from").onchange=$("store").onchange=()=>load();
 $("prev").onclick=()=>{$("from").value=add($("from").value,-7);load();};
 $("next").onclick=()=>{$("from").value=add($("from").value,7);load();};
-const loginUrl = new URL("/login.html", location.origin);
-const liveUrl=new URL(location.href);
-liveUrl.searchParams.delete("preview");
-loginUrl.searchParams.set("next", liveUrl.pathname + liveUrl.search);
-$("login").querySelector("a").href = loginUrl.pathname + loginUrl.search;
+$("preview-settings").onclick=event=>{
+  const card=$("days").firstElementChild;
+  if(!card)return;
+  event.preventDefault();
+  const settings=card.querySelector("details");
+  if(settings)settings.open=true;
+  card.scrollIntoView({block:"start"});
+};
 if(!token())preview=true;
 if(preview){$("login").hidden=false;load();}
 else {await import("./machi-ui-config.js");load();}
