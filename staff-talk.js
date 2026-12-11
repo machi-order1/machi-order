@@ -17,7 +17,9 @@ async function call(action,data={},store=Number($("store").value)||1){
 const roomKey=()=>[$("store").value,$("room").value].join("/");
 function exampleThread(){
   if(!examplePosts.has(roomKey())) examplePosts.set(roomKey(),[{id:1,name:"見本・店長",body:$("room").value?"明日の入り時間を確認できますか？":"土曜の夜、研修のフォローをお願いします。",created_at:new Date().toISOString(),reads:0}]);
-  return examplePosts.get(roomKey());
+  const thread=examplePosts.get(roomKey());
+  if(thread.length===1)thread.push({id:2,mine:true,body:"はい、確認しました！",created_at:new Date().toISOString(),reads:1});
+  return thread;
 }
 function drawShifts(rows){
   const list=$("shifts");list.replaceChildren();
@@ -33,6 +35,57 @@ function drawShifts(rows){
   }
   if(!list.childElementCount)list.textContent=$("pending").checked?"未確認の勤務はありません":"今後45日間の確定シフトはありません";
 }
+const history=new Map();
+let firstPage=true, followNext=false, loadingHistory=false, roomVersion=0;
+const viewport=$("posts");
+const nearBottom=()=>viewport.scrollHeight-viewport.clientHeight-viewport.scrollTop<24;
+function resetRoom(){
+  roomVersion++;history.clear();firstPage=true;followNext=true;loadingHistory=false;
+  $("messages").replaceChildren();$("earlier").hidden=$("latest").hidden=true;
+}
+function renderMessages(){
+  const fragment=document.createDocumentFragment();
+  for(const post of [...history.values()].sort((a,b)=>a.id-b.id)){
+    const row=el("article","");row.className=post.mine?"message mine":"message";
+    row.dataset.id=post.id;
+    const time=new Date(post.created_at).toLocaleString("ja-JP",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
+    row.append(el("b",post.mine?"自分":post.name),el("p",post.body),el("small",time+(post.mine&&post.reads?"　既読 "+post.reads:"")));
+    fragment.append(row);
+  }
+  $("messages").replaceChildren(fragment);
+  if(!history.size)$("messages").textContent="まだメッセージはありません";
+}
+function updateThread(posts){
+  const follow=firstPage||followNext||nearBottom();
+  const hasNew=posts.some(p=>!history.has(p.id));
+  if(firstPage)$("earlier").hidden=preview||posts.length<100;
+  const top=viewport.scrollTop;
+  for(const post of posts)history.set(post.id,post);
+  renderMessages();
+  viewport.scrollTop=follow?viewport.scrollHeight:top;
+  if(follow)$("latest").hidden=true;
+  else if(hasNew)$("latest").hidden=false;
+  firstPage=false;followNext=false;
+}
+async function earlier(){
+  if(loadingHistory||$("earlier").hidden||!history.size)return;
+  const version=roomVersion;
+  loadingHistory=true;
+  try{
+    const rows=await call("thread",{peer:$("room").value||null,before:Math.min(...history.keys())});
+    if(version!==roomVersion)return;
+    const anchor=[...$("messages").children].find(n=>n.getBoundingClientRect().bottom>viewport.getBoundingClientRect().top);
+    const offset=anchor?.getBoundingClientRect().top;
+    for(const post of rows)history.set(post.id,post);
+    $("earlier").hidden=rows.length<100;
+    renderMessages();
+    if(anchor)viewport.scrollTop+=$("messages").querySelector('[data-id="'+anchor.dataset.id+'"]').getBoundingClientRect().top-offset;
+  }catch(e){if(version===roomVersion)tell(e.message);}
+  finally{if(version===roomVersion)loadingHistory=false;}
+}
+$("earlier").onclick=earlier;
+viewport.onscroll=()=>{if(nearBottom())$("latest").hidden=true;else if(viewport.scrollTop<8)earlier();};
+$("latest").onclick=()=>{viewport.scrollTop=viewport.scrollHeight;$("latest").hidden=true;};
 async function refresh(){
   const stamp=++version,peer=$("room").value||null;
   try{
@@ -42,13 +95,7 @@ async function refresh(){
     for(const option of $("room").options){
       const n=unread[option.value||"group"]||0;option.text=option.dataset.label+(n?"（未読 "+n+"）":"");
     }
-    const list=$("posts"),atEnd=list.scrollHeight-list.scrollTop-list.clientHeight<8;
-    list.replaceChildren();
-    for(const post of posts){
-      const row=el("article","");row.append(el("b",post.mine?"自分":post.name),el("p",post.body),el("small",new Date(post.created_at).toLocaleString("ja-JP",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"})+(post.mine&&post.reads?"　既読 "+post.reads:"")));list.append(row);
-    }
-    if(!posts.length)list.textContent="まだメッセージはありません";
-    if(atEnd)list.scrollTop=list.scrollHeight;
+    updateThread(posts);
     drawShifts(shifts);
     $("cover").hidden=!openings.manage;
     const box=$("openings");box.replaceChildren();
@@ -74,7 +121,7 @@ async function refresh(){
 }
 async function storeChanged(){
   const stamp=++version;
-  $("posts").replaceChildren();$("shifts").replaceChildren();$("room").replaceChildren();$("body").value="";$("send").disabled=true;
+  resetRoom();$("shifts").replaceChildren();$("room").replaceChildren();$("body").value="";$("send").disabled=true;
   people=preview?[{id:"demo",name:"見本・店長"}]:await call("people");
   if(stamp!==version)return;
   for(const [id,name] of [["","店舗グループ"],...people.map(p=>[p.id,p.name])]){
@@ -90,7 +137,7 @@ $("compose").onsubmit=async e=>{
   try{
     if(preview)exampleThread().push({id:Date.now(),body,mine:true,created_at:new Date().toISOString(),reads:0});
     else{const result=await call("send",{peer:$("room").value||null,body,nonce});tell(result.notification_warning?"送信しました。一部の端末への通知に失敗しました。":"送信しました。");}
-    $("body").value="";nonceKey="";await refresh();
+    $("body").value="";nonceKey="";followNext=true;await refresh();
   }catch(e){tell(e.message);}finally{busy=false;$("send").disabled=$("room").disabled=$("store").disabled=false;}
 };
 $("push").onclick=async()=>{
@@ -108,7 +155,7 @@ $("push").onclick=async()=>{
   }catch(e){status.textContent=e.message;}
 };
 $("store").onchange=()=>storeChanged().catch(e=>tell(e.message));
-$("room").onchange=()=>{$("body").value="";refresh();};$("pending").onchange=refresh;
+$("room").onchange=()=>{resetRoom();$("body").value="";refresh();};$("pending").onchange=refresh;
 async function init(){
   if(!preview&&!token()){$("gate").hidden=false;return;}
   const stores=preview?[{id:1,name:"長浜店"},{id:2,name:"白木原店"}]:await call("stores");
