@@ -1,0 +1,188 @@
+import {coverage,defaults,fits,modes,requiredRoles,roleNames,skills,validCounts} from "./evening-coverage.js";
+
+const $=id=>document.getElementById(id);
+const preview=new URLSearchParams(location.search).get("preview")==="1";
+const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Tokyo"}).format(new Date());
+const weekday=date=>"日月火水木金土"[new Date(date+"T12:00:00Z").getUTCDay()];
+function add(date,days) {
+  const value=new Date(date+"T12:00:00Z"); value.setUTCDate(value.getUTCDate()+days);
+  return value.toISOString().slice(0,10);
+}
+const token=()=>localStorage.machi_access_token||localStorage.mo_staff_token;
+const api="https://tejglrlkaqolbghoagqj.supabase.co/functions/v1/payroll-api";
+let board, requestId=0, saving=false;
+function node(tag,text,cls) {
+  const el=document.createElement(tag);
+  if(text!==null && text!==undefined) el.textContent=text;
+  if(cls) el.className=cls;
+  return el;
+}
+function select(options,value) {
+  const el=node("select");
+  for(const [key,label] of Object.entries(options)) el.add(new Option(label,key));
+  el.value=value;
+  return el;
+}
+function label(text,control) { const el=node("label",text); control.setAttribute("aria-label",text); el.append(control); return el; }
+function time(value) {const el=node("input"); el.type="time"; el.value=value.slice(0,5); el.required=true; return el;}
+function form(title) {
+  const el=node("form"), group=node("fieldset"), line=node("div",null,"line");
+  group.append(node("legend",title),line); el.append(group); return {el,line};
+}
+function button(text) { const el=node("button",text,"primary"); el.type="submit"; return el; }
+function message(text){$("message").textContent=text;}
+function example(store,start) {
+  const staff=[{id:1,name:"見本・指導担当",skill:"trainer"},{id:2,name:"見本・新人",skill:"trainee"},{id:3,name:"見本・通常スタッフ",skill:"support"}];
+  const days=Array.from({length:7},(_,i)=>({work_date:add(start,i),mode:store===1?"closed":["solo","training","pair","training","solo","solo","solo"][i],starts:store===1?"17:30":"18:00",ends:"22:00",source:i===1||i===3?"date":"default",trading_enabled:store!==1}));
+  if(store!==1) {
+    days[4].mode="pair";
+    days[4].role_counts={lead:1,trainer:0,support:2,trainee:0};
+    days[4].source="weekday";
+    days[4].custom_counts=true;
+  }
+  const shifts=store===1?[]:[{date:start,staff_id:1,start:"18:00",end:"22:00"},{date:add(start,1),staff_id:1,start:"18:00",end:"22:00"},{date:add(start,1),staff_id:2,start:"18:00",end:"22:00"},{date:add(start,2),staff_id:1,start:"18:00",end:"22:00"}];
+  return {stores:[{id:1,name:"長浜店"},{id:2,name:"白木原店"}],store,days,shifts,staff};
+}
+async function save(body) {
+  if(saving || preview)return;
+  saving=true;
+  $("policy").inert=$("days").inert=$("people").inert=$("controls").inert=true;
+  try {
+    const response=await fetch(api,{method:"POST",headers:{Authorization:"Bearer "+token(),"Content-Type":"application/json"},body:JSON.stringify({...body,store_id:board.store})});
+    const result=await response.json();
+    if(!response.ok)throw Error(result.error||"保存できませんでした");
+    await load("保存しました。");
+  }catch(error){await load(error.message);}
+  finally{saving=false;$("policy").inert=$("days").inert=$("people").inert=$("controls").inert=false;}
+}
+function countEditor() {
+  const el=node("div",null,"line counts"), fields={};
+  for(const [key,name] of Object.entries(roleNames)) {
+    const input=node("input");
+    input.type="number"; input.min="0"; input.max="9999"; input.step="1"; input.required=true;
+    fields[key]=input; el.append(label(name+"の人数",input));
+  }
+  return {el,set(counts){for(const key in fields)fields[key].value=counts[key]??0;},
+    read(){return Object.fromEntries(Object.entries(fields).map(([key,input])=>[key,input.valueAsNumber]));}};
+}
+const countsError="担当ごとの人数を確認してください。夜は責任者か指導担当が必要です。新人を入れるときは指導担当も入れてください。";
+const templateFor=(day,mode)=>day.templates?.[mode] ?? {counts:defaults[mode]??{},revision:0};
+function policyForm(day) {
+  const policy=form("店舗の基本人数"), mode=select({solo:modes.solo,training:modes.training,pair:modes.pair},"solo");
+  const counts=countEditor();
+  mode.onchange=()=>counts.set(templateFor(day,mode.value).counts);mode.onchange();
+  policy.line.append(label("変更する体制",mode),counts.el,button("基本人数を保存"));
+  policy.el.onsubmit=e=>{
+    e.preventDefault();
+    const values=counts.read();
+    if(!validCounts(values))return message(countsError);
+    return save({action:"evening_template",date:day.work_date,mode:mode.value,
+      counts:values,revision:templateFor(day,mode.value).revision});
+  };
+  return policy.el;
+}
+function dayCard(day) {
+  const date=day.work_date,card=node("article",null,"card");
+  const {relevant,gaps}=coverage(day,board.shifts,board.staff);
+  card.append(node("h2",date+"（"+weekday(date)+"）　"+modes[day.mode]));
+  const scope={date:"この日だけ",weekday:"曜日設定",default:"店舗の基本設定"}[day.source];
+  card.append(node("small",scope+(day.mode==="closed"?"":"　"+day.starts.slice(0,5)+"〜"+day.ends.slice(0,5))));
+  const required=requiredRoles(day);
+  if(required.length) card.append(node("p",required.map(r=>r.label+" "+r.count+"人").join(" ＋ ")));
+  if(!day.trading_enabled && day.mode!=="closed")card.append(node("p","この店舗の夜営業は休止設定です。","gap"));
+  if(day.mode!=="closed" && date>=today) {
+    if(!gaps.length) card.append(node("p","必要な担当がそろっています","ready"));
+    for(const gap of gaps) card.append(node("p",gap.start+"〜"+gap.end+"　"+gap.roles.join("・")+"が不足","gap"));
+  }
+  if(relevant.length) {
+    const names=new Map(board.staff.map(p=>[p.id,p.name]));
+    for(const shift of relevant) card.append(node("p",(names.get(shift.staff_id)||"名簿を確認")+"　"+shift.start.slice(0,5)+"〜"+shift.end.slice(0,5)));
+    if(day.mode==="closed")card.append(node("p","勤務予定が入っています。担当者の日程を確認してください。","gap"));
+  }
+  if(date<today || preview)return card;
+  const details=node("details");details.append(node("summary","体制を変更・担当を追加"));
+  const rule=form("夜の体制"), mode=select({...modes,inherit:"個別指定を解除"},day.mode),
+    applies=select({date:"この日だけ",weekday:"この日以降の毎週"+weekday(date)+"曜"},"date"), starts=time(day.starts),ends=time(day.ends);
+  const peopleRule=select({basic:"店舗の基本人数を使う",custom:"この枠の人数を指定"},day.custom_counts?"custom":"basic");
+  const countFields=countEditor(), choice=label("必要人数",peopleRule);
+  function updateCounts() {
+    const active=Object.hasOwn(defaults,mode.value) && mode.value!=="closed";
+    choice.hidden=!active; countFields.el.hidden=!active || peopleRule.value!=="custom";
+    for(const input of countFields.el.querySelectorAll("input")) input.disabled=countFields.el.hidden;
+  }
+  countFields.set(day.role_counts ?? defaults[day.mode]);
+  peopleRule.onchange=updateCounts;
+  mode.onchange=()=>{countFields.set(templateFor(day,mode.value).counts);updateCounts();};
+  updateCounts();
+  rule.line.append(label("体制",mode),label("適用する日",applies),choice,countFields.el,
+    label("勤務枠の開始",starts),label("終了",ends),button("体制を保存"));
+  rule.el.onsubmit=e=>{
+    e.preventDefault();
+    if(ends.value<=starts.value)return message("終了は開始より後にしてください。");
+    const counts=countFields.el.hidden?undefined:countFields.read();
+    if(counts && !validCounts(counts))return message(countsError);
+    return save({action:"evening_rule",date,counts,scope:applies.value,mode:mode.value,starts:starts.value,ends:ends.value,revision:applies.value==="date"?day.date_revision:day.weekday_revision});
+  };
+  details.append(rule.el,node("small","日別設定を優先します。体制の変更後も、登録済みのスタッフの勤務予定は別途確認できます。"));
+  if(day.mode!=="closed"){
+    const assign=form("勤務予定を追加"),role=select(Object.fromEntries(required.map(r=>[r.label,r.label])),required[0].label),
+      person=node("select"), start=time(day.starts),end=time(day.ends),submit=button("担当を登録");
+    function candidates(){
+      const list=board.staff.filter(s=>fits(role.value,s.skill));
+      person.replaceChildren(new Option(list.length?"選んでください":"該当スタッフなし",""),...list.map(s=>new Option(s.name,s.id)));
+      person.required=true; submit.disabled=!list.length;
+    }
+    role.onchange=candidates;candidates();
+    assign.line.append(label("担当",role),label("スタッフ",person),label("開始",start),label("終了",end),submit);
+    assign.el.onsubmit=e=>{
+      e.preventDefault();
+      if(start.value>=end.value || start.value>=day.ends.slice(0,5) || end.value<=day.starts.slice(0,5))return message("夜の勤務枠に重なる開始・終了時刻を選んでください。");
+      return save({action:"evening_assign",staff_id:Number(person.value),shift_date:date,scheduled_start:start.value,scheduled_end:end.value,evening_role:role.value});
+    };
+    details.append(assign.el);
+  }
+  card.append(details);return card;
+}
+function render() {
+  $("controls").hidden=false;
+  $("store").replaceChildren(...board.stores.map(s=>new Option(s.name,s.id)));
+  $("store").value=String(board.store);
+  $("people").hidden=preview;
+  const firstDay=board.days[0];
+  $("policy").hidden=preview || firstDay.work_date<today;
+  $("policy-body").replaceChildren(node("p",firstDay.work_date+"から、この店舗の対象の体制に適用します。日別・曜日別に人数を指定した枠は、その設定を優先します。"),policyForm(firstDay));
+  $("staff-list").replaceChildren(...board.staff.map(p=>{
+    const el=node("form",null,"line staff-line"), choice=select(skills,p.skill);
+    el.append(label(p.name,choice),button("保存"));
+    el.onsubmit=e=>{e.preventDefault();return save({action:"evening_skill",staff_id:p.id,skill:choice.value,revision:p.revision});};
+    return el;
+  }));
+  $("days").replaceChildren(...board.days.map(dayCard));
+}
+async function load(feedback="") {
+  const id=++requestId, store=$("store").value || new URLSearchParams(location.search).get("store_id") || "",date=$("from").value;
+  $("days").replaceChildren();$("policy").hidden=$("people").hidden=true;message("読み込み中…");
+  try {
+    if(!date)throw Error("表示開始日を選んでください。");
+    let fresh;
+    if(preview)fresh=example(Number(store)||2,date);
+    else {
+      const response=await fetch(api+"?"+new URLSearchParams({view:"evening",store,date}),{headers:{Authorization:"Bearer "+token()},cache:"no-store"});
+      fresh=await response.json();
+      if(!response.ok){if(response.status===401)$("login").hidden=false;throw Error(fresh.error||"読み込みできませんでした");}
+    }
+    if(id!==requestId)return;board=fresh;render();
+    message(preview?"操作イメージの見本です。表示は架空のシフトです。":feedback);
+  }catch(error){if(id===requestId)message((feedback?feedback+" ":"")+error.message);}
+}
+const initialDate=new URLSearchParams(location.search).get("from")||"";
+$("from").value=/^\d{4}-\d{2}-\d{2}$/.test(initialDate)?initialDate:today;
+$("from").onchange=$("store").onchange=()=>load();
+$("prev").onclick=()=>{$("from").value=add($("from").value,-7);load();};
+$("next").onclick=()=>{$("from").value=add($("from").value,7);load();};
+const loginUrl = new URL("/login.html", location.origin);
+loginUrl.searchParams.set("next", location.pathname + location.search);
+$("login").querySelector("a").href = loginUrl.pathname + loginUrl.search;
+if(preview)load();
+else if(!token())$("login").hidden=false;
+else {await import("./machi-ui-config.js");load();}
