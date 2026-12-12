@@ -11,9 +11,9 @@
 <p id="message" role="status"></p>
 <span id="login" hidden></span>
 <section id="controls" class="card line" hidden><label>店舗<select id="store"></select></label><label>表示開始日<input type="date" id="from"></label><nav id="week-nav" aria-label="週を選ぶ"><button id="prev">‹ 前週</button><b id="range"></b><button id="next">次週 ›</button></nav></section>
-<section id="calendar" hidden><div class="cal-heading"><h2 id="calendar-title"></h2><button id="share" type="button">共有用表示</button></div><div id="calendar-grid"></div><p id="calendar-note"></p><section id="daily" class="card" hidden></section><div id="calendar-panel"></div><details class="card"><summary>スタッフ別の勤務日数・時間</summary><small>色を押すとこの端末の表示色を変更できます。</small><div id="calendar-totals"></div></details></section>
+<section id="calendar" hidden><div class="cal-heading"><h2 id="calendar-title"></h2><button id="share" type="button">共有用表示</button></div><div id="calendar-grid"></div><p id="calendar-note"></p><section id="daily" class="card" hidden></section><div id="calendar-panel"></div><details class="card"><summary>スタッフ別の勤務日数・時間</summary><small><a href="/staff-management.html">スタッフ名簿で色・特性を編集</a></small><div id="calendar-totals"></div></details></section>
 <details id="week" hidden><summary>昼・夜の不足一覧</summary><div class="key"><b class="urgent">! 要対応</b><b class="short">△ 応援</b><b class="full">✓ 充足</b></div><table><thead><tr><th>日付</th><th>昼</th><th>夜</th></tr></thead><tbody id="week-rows"></tbody></table></details>
 
 <details class="card" id="policy" hidden><summary>表示開始日から店舗の基本人数を変更</summary><div id="policy-body"></div></details>
 <details class="card" id="people" hidden><summary>スタッフごとに任せられる仕事を設定</summary><p>研修が終わったら、店長がこの店舗で任せられる仕事を変更します。</p><div id="staff-list"></div></details>
-<details id="all-days" class="card"><summary>日別の夜シフト設定</summary><div id="days"></div></details></main><script type="module" src="/evening-shifts.js?v=day1"></script></body></html>
+<details id="all-days" class="card"><summary>日別の夜シフト設定</summary><div id="days"></div></details></main><script type="module" src="/evening-shifts.js?v=color25"></script></body></html>

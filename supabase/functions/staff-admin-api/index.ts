@@ -210,7 +210,10 @@ Deno.serve(async (req: Request) => {
         return out({ error: "勤務店舗を1つ以上選んでください" }, 400);
       if (assignments.some((x: any) => !storeIds.includes(Number(x.store_id))))
         return out({ error: "編集できない店舗が含まれています" }, 403);
+      if (b.shift_color !== undefined && !/^#[0-9a-f]{6}$/i.test(String(b.shift_color)))
+        return out({error:"表示色を選んでください"},400);
       const row = {
+        ...(b.shift_color === undefined ? {} : {shift_color:String(b.shift_color).toLowerCase()}),
         company_id: companyId,
         display_name: name,
         employment_type: type,

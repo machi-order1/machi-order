@@ -1,3 +1,4 @@
+import {rosterColor,staffColors} from "./staff-colors.js";
 import {lunchStatus} from "./week-coverage.js";
 import {coverage,defaults,fits,modes,requiredRoles,roleNames,skills,validCounts} from "./evening-coverage.js";
 
@@ -284,11 +285,11 @@ function candidateList(box,date,start,end,role){
   if(!candidates.length)box.append(node("p","この担当ができるスタッフの登録がありません"));
 }
 
-const palette=["#3f51a6","#ac4024","#327049","#8a337e","#53636f","#99651b","#006e80","#a83751","#6551a1","#256d9c"];
 const minutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3,5));
 function staffColor(id){
-  const saved=localStorage.getItem("shift-color-"+(preview?"demo":"live")+"-"+id);
-  return /^#[\da-f]{6}$/i.test(saved||"")?saved:palette[Math.abs(Number(id)||0)%palette.length];
+  const person=board.staff.find(p=>p.id===id);
+  const local=localStorage.getItem("shift-color-"+(preview?"demo":"live")+"-"+id);
+  return rosterColor({id,shift_color:person?.shift_color||local});
 }
 function drawCalendar(){
   const grid=$("calendar-grid"), totals=$("calendar-totals"), panel=$("calendar-panel");
@@ -358,8 +359,14 @@ function drawCalendar(){
   for(const p of board.staff){
     const shiftsForPerson=shifts.filter(s=>s.staff_id===p.id);
     const duration=shiftsForPerson.reduce((sum,s)=>sum+minutes(s.end)-minutes(s.start),0);
-    const row=node("div",null,"cal-total"),color=node("input");color.type="color";color.value=staffColor(p.id);color.setAttribute("aria-label",p.name+"の表示色");
-    color.onchange=()=>{localStorage.setItem("shift-color-"+(preview?"demo":"live")+"-"+p.id,color.value);drawCalendar();};
+    const row=node("div",null,"cal-total"),color=node("span");
+    color.style.cssText="width:1em;height:1em;border-radius:50%;background:"+staffColor(p.id);
+    if(preview){
+      const choices=select(Object.fromEntries(staffColors.map(([name,c])=>[c,name])),staffColor(p.id));
+      choices.setAttribute("aria-label",p.name+"の見本色");
+      choices.onchange=()=>{localStorage.setItem("shift-color-demo-"+p.id,choices.value);drawCalendar();};
+      row.append(choices);
+    }
     row.append(color,node("b",p.name),node("span",new Set(shiftsForPerson.map(s=>s.date)).size+"日・"+shiftsForPerson.length+"枠・"+Math.floor(duration/60)+"時間"+(duration%60?duration%60+"分":"")));totals.append(row);
   }
 }
