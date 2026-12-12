@@ -90,7 +90,10 @@ expect('個人スマホの勤怠APIは打刻を受け付けない', workforceApi
 expect('オーナー・管理者・店長がシフトを管理', workforceApi.includes("managerRoles=['owner','admin','manager']") && workforceApi.includes('isManager'));
 expect('代打確定の変更履歴を二重登録しない', (workforceApi.match(/change_type:'create',after_data:shift/g) || []).length === 1 && !workforceApi.includes('data:orig'));
 expect('シフト日付検証は数字を正しく受け付ける', workforceApi.includes('/^\\d{4}-\\d{2}-\\d{2}$/') && !workforceApi.includes('/^\\\\d{4}'));
-expect('マイシフトは手入力トークンを廃止', myShifts.includes('machi_access_token') && !myShifts.includes('ログイントークン'));
+const shiftSession = await source('personal-shift-api.js');
+for (const [screen, html] of [['マイシフト', myShifts], ['希望シフト提出', await source('shift-request.html')]]) {
+  expect(screen + 'はスタッフログインを使用', html.includes('/personal-shift-api.js') && shiftSession.includes('machi_access_token') && !/type=["']?password/i.test(html));
+}
 expect('スタッフ画面から勤怠打刻へ移動', uiConfig.includes("link.href='/attendance-kiosk.html'"));
 expect('勤怠・シフトをオフラインキャッシュ対象に追加', /machi-order-v71-\d+/.test(worker) && worker.includes("'/time-clock.html'") && worker.includes("'/my-shifts.html'") && worker.includes("'/shift-builder.html'"));
 expect('日次締めは保存済みログインを使用', closing.includes('machi_access_token') && !closing.includes('アクセストークン'));
