@@ -14,12 +14,6 @@ const isSupply = item => item.check_frequency === 'as_needed';
 const levelName = level => level === 'out' ? 'なくなった' : '残り少ない';
 const sessionName = { opening: '営業前', midday: '昼営業後', night: '閉店時' };
 
-function forecastText(item) {
-  if (isSupply(item)) return item.supply_flag ? '買い出しに追加済み' : '少なくなったら報告';
-  if (item.projected_stock_quantity != null) return '予測残量 ' + num(item.projected_stock_quantity) + item.unit;
-  return reviewLabels[item.forecast_source] || '実数で確認';
-}
-
 // Keep the counting route in kitchen order even when its stages belong to different storage groups.
 const countingRoute = [
   ['青ネギ', [['青ネギ（カット済）','カット済み'],['青ネギ（未仕込み）','カット前']]],
@@ -38,7 +32,9 @@ const routeByName = new Map();
 for (const [family, stages] of countingRoute) {
   for (const [name, stage] of stages) routeByName.set(name, { family, stage, rank:routeByName.size });
 }
-const otherFilterNames = { known:'確認済', unknown:'未棚卸', supply:'備品報告', reorder:'発注候補' };
+const otherFilterNames = { known:'確認済', unknown:'未棚卸', supply:'備品報告', reorder:'不足品' };
+const taskGroups = { shopping:'買い出し', order:'発注', prep:'店舗仕込み', icoi:'icoi仕込み' };
+const stockAmount = value => Number(value).toLocaleString('ja-JP',{maximumFractionDigits:3});
 let activeCountId = null, menuItemId = null, countDirty = false;
 
 function inView(x) {
@@ -57,12 +53,15 @@ function stockButton(x) {
   const forecast = x.projected_stock_quantity;
   const amount = entry?.body.quantity ?? forecast ?? (x.stock_known ? x.stock_quantity : null);
   const source = entry ? (entry.error ? '未保存' : '保存中') : forecast != null ? '予測' : '帳簿';
-  const label = amount == null ? '実数を入力' : source + ' ' + num(amount) + x.unit + '、実数を入力';
+  const label = amount == null ? '実数を入力' : source + ' ' + stockAmount(amount) + x.unit + '、実数を入力';
   const display = amount == null ? '<span class="enter">入力</span>' :
-    '<small>' + source + '</small><strong>' + num(amount) + '</strong>';
+    '<small>' + source + '</small><strong>' + stockAmount(amount) + '</strong>';
   const mark = !entry && checkedItems.has(x.id) ? '<small>✓</small>' : '';
-  return '<button class="value-button" data-count="' + x.id + '" aria-label="' + esc(x.name + ' ' + label) +
-    '" aria-expanded="false"' + (entry?.sending ? ' disabled' : '') + '>' + mark + display + '<small>' + esc(x.unit) + '</small></button>';
+  const shortage = !entry && x.shortage_quantity > 0 ? '不足 ' + stockAmount(x.shortage_quantity) + x.unit : '';
+  const amountLine = mark + display + '<small>' + esc(x.unit) + '</small>';
+  return '<button class="value-button" data-count="' + x.id + '" aria-label="' + esc(x.name + ' ' + label + ' ' + shortage) +
+    '" aria-expanded="false"' + (entry?.sending ? ' disabled' : '') + '>' + (shortage ?
+      '<span class="stock-stack"><span>' + amountLine + '</span><small class="shortfall">' + esc(shortage) + '</small></span>' : amountLine) + '</button>';
 }
 
 function stockRow(x, extraClass) {
@@ -120,6 +119,70 @@ document.addEventListener('click', e => {
 $('close-row-menu').onclick = () => $('row-menu').close();
 $('row-movement').onclick = () => { $('row-menu').close(); openMovement(menuItemId); };
 $('row-edit').onclick = () => { $('row-menu').close(); if (canManage) openItem(menuItemId); };
+$('row-target').onclick = () => {
+  const x = items.find(item => item.id === menuItemId);
+  if (!canManage || !x || isSupply(x)) return;
+  $('row-menu').close();
+  $('target-title').textContent = x.name + 'の不足基準';
+  $('target-store').textContent = $('store-name').textContent;
+  $('target-qty').value = x.minimum_quantity ?? '';
+  $('target-unit').textContent = x.unit;
+  $('target-group').value = x.action_group || 'shopping';
+  $('target-note').value = x.shortage_note || '';
+  $('target-error').textContent = '';
+  $('target-dialog').showModal();
+};
+$('target-close').onclick = () => $('target-dialog').close();
+$('target-dialog').addEventListener('cancel', e => { if ($('target-save').disabled) e.preventDefault(); });
+$('target-form').onsubmit = async e => {
+  e.preventDefault();
+  if ($('target-save').disabled) return;
+  const raw = $('target-qty').value;
+  const body = { action:'set_stock_target',inventory_item_id:menuItemId,unit:$('target-unit').textContent,
+    minimum_quantity:raw === '' ? null : Number(raw),action_group:$('target-group').value,note:$('target-note').value };
+  $('target-save').disabled = $('target-close').disabled = true;
+  try {
+    await api('POST',body);
+    $('target-dialog').close();
+    await load();
+  } catch (err) { $('target-error').textContent = err.message; }
+  finally { $('target-save').disabled = $('target-close').disabled = false; }
+};
+
+function drawShortages() {
+  const chosen = $('shortage-filter').value;
+  const groupOf = x => x.supply_flag ? 'shopping' : x.action_group;
+  const subset = items.filter(x => chosen === 'all' || groupOf(x) === chosen);
+  const needed = subset.filter(x => x.needs_reorder);
+  let output = '';
+  for (const [key,label] of Object.entries(taskGroups)) {
+    const rows = needed.filter(x => groupOf(x) === key);
+    if (!rows.length) continue;
+    output += '<h3>' + label + ' <small>' + rows.length + '件</small></h3>';
+    for (const x of rows) {
+      const name = '<b>' + esc(x.name) + '</b>';
+      if (x.supply_flag) {
+        output += '<div class="buyline"><div class="row">' + name + '<strong class="shortfall">' + levelName(x.supply_flag.level) +
+          '</strong></div><button data-report="done" data-id="' + x.id + '">補充済みにする</button></div>';
+        continue;
+      }
+      const unit = esc(x.unit), projected = x.projected_stock_quantity != null;
+      const current = projected ? x.projected_stock_quantity : x.stock_quantity;
+      const details = [x.shortage_note,x.purchase_location].filter(Boolean).map(esc).join(' ／ ');
+      output += '<div class="buyline"><div class="row">' + name + '<strong class="shortfall">あと ' +
+        stockAmount(x.shortage_quantity) + unit + '</strong></div><div class="meta">' +
+        (projected ? '予測 ' : '帳簿 ') + stockAmount(current) + unit + ' ／ 基準 ' + stockAmount(x.minimum_quantity) + unit +
+        (details ? ' ／ ' + details : '') + '</div></div>';
+    }
+  }
+  $('buy').innerHTML = output || '<p class="meta">現在、不足が確認された品目はありません。</p>';
+  const regular = subset.filter(x => !isSupply(x));
+  const unchecked = regular.filter(x => x.minimum_quantity != null && !x.stock_known && x.projected_stock_quantity == null);
+  const unset = regular.filter(x => x.minimum_quantity == null);
+  $('target-coverage').textContent = [unchecked.length ? '初回棚卸待ち ' + unchecked.length + '件' : '',
+    unset.length ? '基準未設定 ' + unset.length + '件' : ''].filter(Boolean).join(' ／ ');
+}
+$('shortage-filter').onchange = drawShortages;
 
 function render() {
   const regular = items.filter(x => !isSupply(x));
@@ -127,13 +190,10 @@ function render() {
   $('known').textContent = regular.filter(x => x.stock_known).length;
   $('unknown').textContent = regular.filter(x => !x.stock_known).length;
   $('reorder').textContent = $('buy-total').textContent = shopping.length;
-  $('buy').innerHTML = shopping.map(x => {
-    if (x.supply_flag) return '<div class="buyline"><div class="row"><b>' + esc(x.name) + '</b><span>' + levelName(x.supply_flag.level) +
-      '</span></div><button data-report="done" data-id="' + x.id + '">補充済みにする</button></div>';
-    return '<div class="buyline"><b>' + esc(x.name) + '</b>　' + (x.suggested_purchase_quantity > 0 ? num(x.suggested_purchase_quantity) + esc(x.unit) : '数量を確認') +
-      '<div class="meta">' + esc(forecastText(x)) + (x.purchase_location ? ' ／ ' + esc(x.purchase_location) : '') + '</div></div>';
-  }).join('') || '<p class="meta">買い出し・発注候補はありません</p>';
+  $('buy-toggle').classList.toggle('has-shortages', shopping.length > 0);
+  drawShortages();
   if (activeCountId === null) drawSheet();
+  else for (const x of regular) refreshCountButton(x.id);
 }
 document.querySelector('main').addEventListener('click', async e => {
   const b = e.target.closest('button');
@@ -148,6 +208,7 @@ document.querySelector('main').addEventListener('click', async e => {
     const item = items.find(x => x.id === menuItemId);
     $('row-title').textContent = item.name;
     $('row-edit').hidden = !canManage;
+    $('row-target').hidden = !canManage || isSupply(item);
     $('row-movement').hidden = isSupply(item);
     $('row-menu').showModal();
   }

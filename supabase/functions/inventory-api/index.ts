@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { actionGroups, shortageFor } from './stock-shortage.ts'
 
 const H = {'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization,content-type,apikey','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Content-Type':'application/json; charset=utf-8'}
 const O = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: H })
@@ -30,20 +31,22 @@ Deno.serve(async (request: Request) => {
         sb.rpc('inventory_weekly_learning', { p_store: storeId }),
         sb.rpc('inventory_weekly_prep_yields', { p_store: storeId }),
         sb.from('inventory_count_reviews').select('inventory_item_id,business_date,count_session,actual,expected,unit,learned,note,recorded_at').eq('store_id', storeId).order('id', { ascending: false }).limit(60),
+        sb.from('inventory_stock_targets').select('inventory_item_id,unit,minimum_quantity,action_group,note').eq('store_id', storeId),
       ])
       for (const query of queries) if (query.error) throw query.error
-      const [items, projections, flags, lots, prepTasks, weekly, yields, reviews] = queries.map(q => q.data || [])
+      const [items, projections, flags, lots, prepTasks, weekly, yields, reviews, targets] = queries.map(q => q.data || [])
+      const byTarget = new Map(targets.map((row: any) => [row.inventory_item_id, row]))
       const byItem = new Map(projections.map((row: any) => [row.item_id, row]))
       const byFlag = new Map(flags.map((row: any) => [row.inventory_item_id, row]))
       const output = items.map((item: any) => {
         const f: any = byItem.get(item.id)
         const flag: any = byFlag.get(item.id)
-        const asNeeded = item.check_frequency === 'as_needed'
         const stock = f?.book ?? null
         const available = f?.expected ?? stock
-        const needsReorder = !!flag || (!asNeeded && available != null && item.reorder_level != null && available <= item.reorder_level)
-        return { ...item, stock_quantity: stock, stock_known: stock != null, last_counted_at: f?.anchor_at,
-          needs_reorder: needsReorder, suggested_purchase_quantity: needsReorder && !asNeeded && item.par_level != null ? Math.max(0, item.par_level - available) : 0,
+        const shortage = shortageFor(item, byTarget.get(item.id), available)
+        const needsReorder = !!flag || (shortage.shortage_quantity ?? 0) > 0
+        return { ...item, ...shortage, stock_quantity: stock, stock_known: stock != null, last_counted_at: f?.anchor_at,
+          needs_reorder: needsReorder, suggested_purchase_quantity: shortage.shortage_quantity ?? 0,
           supply_flag: flag || null, projected_stock_quantity: f?.expected ?? null, projected_consumption: f?.expected == null ? null : stock-f.expected,
           forecast_source: f?.source, serving_rate: f?.rate ?? null, servings: f?.servings ?? null,
           projection_status: f?.source === 'ready' ? 'ready' : f?.source === 'no_count' ? 'no_count' : 'incomplete' }
@@ -77,6 +80,22 @@ Deno.serve(async (request: Request) => {
     }
     if (request.method !== 'POST') return O({ error: 'Method not allowed' }, 405)
     const body = await request.json().catch(() => ({}))
+    if (body.action === 'set_stock_target') {
+      if (!['owner','admin','manager'].includes(membership.role)) return O({ error: '不足基準の設定は店長権限が必要です' }, 403)
+      const id = Number(body.inventory_item_id)
+      const minimum = body.minimum_quantity
+      if (!Number.isSafeInteger(id) || id < 1 || !actionGroups.includes(body.action_group) ||
+          (minimum !== null && (typeof minimum !== 'number' || !Number.isFinite(minimum) || minimum < 0 || minimum >= 1e9 ||
+            Number(minimum.toFixed(3)) !== minimum))) return O({ error: '基準量は0以上、小数第3位までで入力してください' }, 400)
+      const { data: item, error: itemError } = await sb.from('inventory_items').select('unit,check_frequency').eq('company_id', companyId).eq('id', id).eq('active', true).maybeSingle()
+      if (itemError) throw itemError
+      if (!item || item.check_frequency === 'as_needed' || item.unit !== body.unit) return O({ error: '品目の設定が変わりました。画面を更新してください' }, 409)
+      const { error } = await sb.from('inventory_stock_targets').upsert({ store_id: storeId, inventory_item_id: id,
+        unit: item.unit, minimum_quantity: minimum, action_group: body.action_group, note: String(body.note ?? '').trim().slice(0,160)
+      }, { onConflict: 'store_id,inventory_item_id' })
+      if (error) throw error
+      return O({ ok: true })
+    }
     if (body.action === 'save_product_recipe') {
       if (!['owner','admin','manager'].includes(membership.role)) return O({ error: '商品レシピの設定は店長権限が必要です' }, 403)
       const productId = Number(body.product_id), components = Array.isArray(body.components) ? body.components : null
