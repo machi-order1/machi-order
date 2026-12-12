@@ -33,7 +33,7 @@ function form(title) {
 function button(text) { const el=node("button",text,"primary"); el.type="submit"; return el; }
 function message(text){$("message").textContent=text;}
 function example(store,start) {
-  const staff=[{id:1,name:"見本・指導担当",skill:"trainer"},{id:2,name:"見本・新人",skill:"trainee"},{id:3,name:"見本・通常スタッフ",skill:"support"}];
+  const staff=[{id:1,name:"山本 陽子",skill:"trainer"},{id:2,name:"森 はるか",skill:"trainee"},{id:3,name:"中村 翔太",skill:"support"}];
   const days=Array.from({length:7},(_,i)=>({work_date:add(start,i),mode:store===1?"closed":["solo","training","pair","training","solo","solo","solo"][i],starts:store===1?"17:00":"17:30",ends:"22:00",source:i===1||i===3?"date":"default",trading_enabled:store!==1}));
   if(store!==1) {
     days[4].mode="pair";
@@ -44,7 +44,7 @@ function example(store,start) {
   const shifts=store===1?[]:[{date:start,staff_id:1,start:"17:30",end:"22:00"},{date:add(start,1),staff_id:1,start:"17:30",end:"22:00"},{date:add(start,1),staff_id:2,start:"17:30",end:"22:00"},{date:add(start,2),staff_id:1,start:"17:30",end:"22:00"}];
   const requirements=Array.from({length:7},(_,day_of_week)=>[["10:30","14:00"],["12:00","15:00"]].map(([start_time,end_time])=>({day_of_week,start_time,end_time,required_staff:1}))).flat();
   const availability=[];
-  staff.push({id:4,name:"見本・指導担当B",skill:"trainer"});
+  staff.push({id:4,name:"田中 葵",skill:"trainer"});
   for(const person of staff) person.user="demo-"+person.id;
   for(const [i,day] of days.entries()){
     const wed=weekday(day.work_date)==="水";
@@ -169,12 +169,13 @@ function drawWeek(){
     const nightOff=!day.trading_enabled||day.mode==="closed";
     const maxMissing=Math.max(0,...lunch.map(b=>b.missing));
     const lunchNeedsTrainer=lunch.some(b=>b.trainerMissing);
-    const worst=lunch.find(b=>b.trainerMissing)||lunch.slice().sort((a,b)=>b.missing-a.missing||b.need-a.need)[0];
-    const lunchLabel=lunchNeedsTrainer?"指導者なし":maxMissing?maxMissing+"人不足":"充足";
+    const empty=lunch.find(b=>!b.people.length);
+    const worst=lunch.find(b=>b.trainerMissing)||empty||lunch.slice().sort((a,b)=>b.missing-a.missing||b.need-a.need)[0];
+    const lunchLabel=lunchNeedsTrainer?"指導者なし":empty?"未配置":maxMissing?maxMissing+"人不足":"充足";
     const nightLabel=night.gaps[0]?.roles.join("・");
     function cell(title,subtitle,style,open){
       const td=node("td"),b=node("button",title,"slot "+style);
-      b.append(node("small",subtitle));b.setAttribute("aria-expanded","false");
+      b.prepend(node("span",({urgent:"!",short:"△",full:"✓",off:"–"})[style],"signal"));b.append(node("small",subtitle));b.setAttribute("aria-expanded","false");
       b.onclick=()=>{
         const closing=selected===b;
         if(expansion)expansion.remove();
@@ -193,41 +194,64 @@ function drawWeek(){
       const close=node("button","閉じる");
       close.onclick=()=>{const trigger=selected;trigger.click();trigger.focus({preventScroll:true});};
       heading.append(close);box.append(heading);
+      const openings=[];
+      const schedule=node("details");schedule.append(node("summary","配置と勤務希望を見る"));
+      function addOpening(start,end,role){
+        if(!openings.some(o=>o.start===start&&o.end===end&&o.role===role))openings.push({start,end,role});
+      }
       if(period==="昼"){
         for(const b of lunch){
           const names=b.people.map(p=>p.name).join("・")||"未配置";
-          box.append(node("p",b.start+"〜"+b.end+"　"+names+"（必要 "+b.need+"人）"));
-          if(b.missing||b.trainerMissing) candidateList(box,date,b.start,b.end,b.trainerMissing?"指導担当":"スタッフ");
+          schedule.append(node("p",b.start+"〜"+b.end+"　"+names+"（必要 "+b.need+"人）"));
+          if(b.missing||b.trainerMissing) addOpening(b.start,b.end,b.trainerMissing?"指導担当":"スタッフ");
         }
         const trainees=board.staff.filter(p=>p.skill==="trainee"&&board.availability.some(a=>a.user_id===p.user&&a.work_date===date&&a.preference!=="unavailable"&&lunch.some(b=>a.available_from?.slice(0,5)<b.end&&a.available_to?.slice(0,5)>b.start)));
         for(const trainee of trainees){
           const wish=board.availability.find(a=>a.user_id===trainee.user&&a.work_date===date);
-          box.append(node("p","新人の勤務希望　"+trainee.name+"　"+wish.available_from.slice(0,5)+"〜"+wish.available_to.slice(0,5)));
+          schedule.append(node("p","新人の勤務希望　"+trainee.name+"　"+wish.available_from.slice(0,5)+"〜"+wish.available_to.slice(0,5)));
           for(const b of lunch.filter(b=>!b.trainerMissing&&!b.people.some(p=>p.skill==="trainer")&&wish.available_from.slice(0,5)<b.end&&wish.available_to.slice(0,5)>b.start)){
-            candidateList(box,date,b.start,b.end,"指導担当");
+            addOpening(b.start,b.end,"指導担当");
           }
         }
         if(!lunch.length)box.append(node("p","昼の勤務枠が設定されていません"));
       }else{
         if(nightOff)box.append(node("p","夜営業は休止です"));
         else{
-          for(const s of night.relevant)box.append(node("p",s.start.slice(0,5)+"〜"+s.end.slice(0,5)+"　"+(board.staff.find(p=>p.id===s.staff_id)?.name||"名簿を確認")));
-          for(const gap of night.gaps)for(const r of gap.roles)candidateList(box,date,gap.start,gap.end,r.replace(/ \d+人$/,""));
+          for(const s of night.relevant)schedule.append(node("p",s.start.slice(0,5)+"〜"+s.end.slice(0,5)+"　"+(board.staff.find(p=>p.id===s.staff_id)?.name||"名簿を確認")));
+          for(const gap of night.gaps)for(const r of gap.roles)addOpening(gap.start,gap.end,r.replace(/ \d+人$/,""));
           if(!night.gaps.length)box.append(node("p","必要な担当がそろっています"));
         }
-        const edit=node("button","この日の夜の設定を開く");
+      }
+      if(openings.length){
+        const chooser=node("div",null,"times"),panel=node("div");
+        const priority=period==="昼"?worst:null;
+        if(priority)openings.sort((a,b)=>Number(b.start===priority.start)-Number(a.start===priority.start));
+        const buttons=[];
+        function show(index){
+          const o=openings[index];panel.replaceChildren();
+          buttons.forEach((b,i)=>b.setAttribute("aria-pressed",String(i===index)));
+          candidateList(panel,date,o.start,o.end,o.role);
+        }
+        openings.forEach((o,i)=>{
+          const b=node("button",o.start+"〜"+o.end+(o.role==="スタッフ"?"":" "+o.role));
+          buttons.push(b);b.onclick=()=>show(i);chooser.append(b);
+        });
+        box.append(chooser,panel);show(0);
+      }
+      if(schedule.childElementCount>1){schedule.open=!openings.length;box.append(schedule);}
+      if(period==="夜"){
+        const edit=node("button","この日の夜の設定");
         edit.onclick=()=>{$("all-days").open=true;const card=$("days").children[i];const settings=card.querySelector("details");if(settings)settings.open=true;card.scrollIntoView();};
         box.append(edit);
       }
-
     }
-    cell(lunch.length?lunchLabel:"枠なし",lunchNeedsTrainer?"新人を配置":worst?worst.people.length+" / "+worst.need+"人":"",!lunch.length?"off":lunchNeedsTrainer||lunch.some(b=>!b.people.length)?"urgent":maxMissing?"short":"full",box=>detail("昼",box));
+    cell(lunch.length?lunchLabel:"枠なし",worst?(maxMissing||lunchNeedsTrainer?worst.start+"〜"+worst.end:worst.people.map(p=>p.name.split(" ")[0]).join("・")):"",!lunch.length?"off":lunchNeedsTrainer||lunch.some(b=>!b.people.length)?"urgent":maxMissing?"short":"full",box=>detail("昼",box));
     cell(nightOff?"休止":nightLabel?(night.relevant.length?"担当不足":"未配置"):"充足",nightOff?"":nightLabel||modes[day.mode],nightOff?"off":nightLabel&&(!night.relevant.length||night.gaps.some(g=>g.roles.some(r=>r.startsWith("指導担当"))))?"urgent":nightLabel?"short":"full",box=>detail("夜",box));
     rows.append(row);
   }
 }
 function candidateList(box,date,start,end,role){
-  box.append(node("h3",start+"〜"+end+"　"+role+"の候補"));
+
   const candidates=board.staff.filter(p=>role==="スタッフ"||fits(role,p.skill)).map(person=>{
     const reply=board.availability.find(a=>a.work_date===date&&a.user_id===person.user);
     const assigned=board.shifts.some(s=>s.date===date&&s.staff_id===person.id&&s.start&&s.end&&s.start.slice(0,5)<end&&s.end.slice(0,5)>start);
@@ -237,7 +261,8 @@ function candidateList(box,date,start,end,role){
   const order=["勤務希望あり","未回答","希望時間外","休み希望","配置済み"];
   candidates.sort((a,b)=>order.indexOf(a.status)-order.indexOf(b.status));
   const willing=candidates.filter(c=>c.status==="勤務希望あり").length;
-  box.append(node("p","この時間に勤務希望を出している候補： "+willing+"人"));
+  const others=node("details");others.append(node("summary","ほかのスタッフ"));
+  box.append(node("h3",willing?"勤務希望あり":"勤務希望者なし"));
   if(!willing && date>=today){
     const link=node("a","店舗グループでこの枠を募集する");
     const q=new URLSearchParams({store_id:board.store,group:"1",draft:date+"（"+weekday(date)+"）"+start+"〜"+end+"、"+role+"で入れる方は返信をお願いします。"});
@@ -245,15 +270,17 @@ function candidateList(box,date,start,end,role){
     link.href="/staff-talk.html?"+q;box.append(link);
   }
   for(const {person,status} of candidates){
-    const line=node("p",person.name+"　"+status+"　");
+    const line=node("p",null,"person");
     if(person.user&&["勤務希望あり","未回答"].includes(status)&&date>=today){
-      const link=node("a","個別に聞く");
+      const link=node("a",person.name+" さんに聞く");
       const query=new URLSearchParams({store_id:board.store,peer:person.user,draft:date+"（"+weekday(date)+"）"+start+"〜"+end+"、"+role+"で入れますか？"});
       if(preview)query.set("preview","1");
       link.href="/staff-talk.html?"+query;line.append(link);
-    }
-    box.append(line);
+    }else line.append(node("b",person.name));
+    line.append(node("small",status));
+    if(status==="勤務希望あり"||(!willing&&status==="未回答"))box.append(line);else others.append(line);
   }
+  if(others.childElementCount>1)box.append(others);
   if(!candidates.length)box.append(node("p","この担当ができるスタッフの登録がありません"));
 }
 
@@ -289,7 +316,7 @@ async function load(feedback="") {
       if(!response.ok){if(response.status===401 && id===requestId){preview=true;$("login").hidden=false;return load();}throw Error(fresh.error||"読み込みできませんでした");}
     }
     if(id!==requestId)return;board=fresh;render();
-    message(preview?"見本のシフトを表示中":feedback);
+    message(preview?"見本 · スタッフ名と勤務は架空です":feedback);
   }catch(error){if(id===requestId)message((feedback?feedback+" ":"")+error.message);}
 }
 const initialDate=new URLSearchParams(location.search).get("from")||"";
