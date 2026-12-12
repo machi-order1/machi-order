@@ -5,7 +5,7 @@ const reviewLabels = {
   calibrating: '販売杯数と実数を記録して平均を算出',
   manual_sales: '対象商品の販売杯数を入力',
 };
-let preview, previewVersion = 0, reviewRequest;
+let preview, previewVersion = 0, reviewRequest, lastCountBody;
 const formatRate = value => Number(value).toLocaleString('ja-JP', { maximumSignificantDigits: 4 });
 const isSupply = item => item.check_frequency === 'as_needed';
 const levelName = level => level === 'out' ? 'なくなった' : '残り少ない';
@@ -17,41 +17,134 @@ function forecastText(item) {
   return reviewLabels[item.forecast_source] || '実数で確認';
 }
 
+// Keep the counting route in kitchen order even when its stages belong to different storage groups.
+const countingRoute = [
+  ['青ネギ', [['青ネギ（カット済）','カット済み'],['青ネギ（未仕込み）','カット前']]],
+  ['白ネギ', [['白ネギ（カット済）','カット済み'],['白ネギ（未仕込み）','カット前']]],
+  ['きくらげ', [['木耳（水戻し済）','水戻し済み'],['乾燥きくらげ','乾燥']]],
+  ['卵', [['半熟卵','半熟卵'],['茹で卵（殻付き）','茹で・殻付き'],['生卵','生卵']]],
+  ['高菜', [['高菜（カット・炒め済）','炒め済み'],['高菜（カット済・炒め前）','カット済み'],['高菜漬け（未仕込み）','カット前']]],
+  ['ごはん', [['ごはん小分け','小分け済み'],['ごはん（炊飯セット）','炊飯セット'],['米','お米']]],
+  ['チャーシュー', [['チャーシュー（仕込み済）','仕込み済み'],['冷凍チャーシュー','冷凍']]],
+  ['チャーシュー丼', [['チャーシュー丼（仕込み済）','仕込み済み'],['冷凍チャーシュー丼','冷凍']]],
+  ['揚げ一味', [['揚げ一味（仕込み済）','仕込み済み'],['揚げ一味（冷凍）','冷凍']]],
+  ['冷凍餃子', [['冷凍餃子','手前'],['冷凍餃子（ストッカー）','ストッカー']]],
+  ['枝豆', [['枝豆','通常'],['枝豆（ストッカー）','ストッカー']]],
+];
+const routeByName = new Map();
+for (const [family, stages] of countingRoute) {
+  for (const [name, stage] of stages) routeByName.set(name, { family, stage, rank:routeByName.size });
+}
+const otherFilterNames = { known:'確認済', unknown:'未棚卸', supply:'備品報告', reorder:'発注候補' };
+let activeCountId = null, menuItemId = null, countDirty = false;
+
+function inView(x) {
+  if (filter === 'supply') return isSupply(x);
+  if (filter === 'reorder') return x.needs_reorder;
+  if (isSupply(x)) return false;
+  if (filter === 'prepared') return x.item_type === 'prepared';
+  if (filter === 'raw') return x.item_type === 'raw' || x.item_type === 'frozen';
+  if (filter === 'unknown') return !x.stock_known;
+  if (filter === 'known') return x.stock_known;
+  return true;
+}
+
+function stockButton(x) {
+  const forecast = x.projected_stock_quantity;
+  const amount = forecast ?? (x.stock_known ? x.stock_quantity : null);
+  const source = forecast != null ? '予測' : '帳簿';
+  const label = amount == null ? '実数を入力' : source + ' ' + num(amount) + x.unit + '、実数を入力';
+  const display = amount == null ? '<span class="enter">入力</span>' :
+    '<small>' + source + '</small><strong>' + num(amount) + '</strong>';
+  return '<button class="value-button" data-count="' + x.id + '" aria-label="' + esc(x.name + ' ' + label) +
+    '" aria-expanded="false">' + display + '<small>' + esc(x.unit) + '</small></button>';
+}
+
+function stockRow(x, extraClass) {
+  const route = routeByName.get(x.name);
+  const name = route ? '<th scope="row">' + esc(route.family) + '</th><td class="stage">' + esc(route.stage) + '</td>' :
+    '<th scope="row" colspan="2">' + esc(x.name) + '</th>';
+  const more = '<td class="more-cell"><button data-more="' + x.id + '" aria-label="' + esc(x.name) + 'の操作">⋯</button></td>';
+  if (isSupply(x)) {
+    const reports = ['low','out'].map(level => '<button data-report="' + level + '" data-id="' + x.id + '"' +
+      (x.supply_flag?.level === level ? ' aria-pressed="true"' : '') + '>' + (level === 'low' ? '残り少' : '欠品') + '</button>').join('');
+    return '<tr class="sheet-row">' + name + '<td class="report-actions">' + reports + '</td>' + more + '</tr>';
+  }
+  return '<tr class="sheet-row ' + extraClass + '">' + name + '<td class="value-cell">' + stockButton(x) + '</td>' + more + '</tr>';
+}
+
+function drawSheet() {
+  const visible = items.filter(inView).sort((a,b) =>
+    (routeByName.get(a.name)?.rank ?? routeByName.size) - (routeByName.get(b.name)?.rank ?? routeByName.size));
+  let rows = '', lastFamily = '', lastGroup = '';
+  for (const x of visible) {
+    const route = routeByName.get(x.name);
+    if (!route && lastGroup !== (x.inventory_group || 'その他')) {
+      lastGroup = x.inventory_group || 'その他';
+      rows += '<tr class="section-title"><th colspan="4">' + esc(lastGroup) + '</th></tr>';
+    }
+    rows += stockRow(x, route && lastFamily !== route.family ? 'family-start' : '');
+    lastFamily = route?.family || '';
+  }
+  const stockHeading = filter === 'supply' ? '不足報告' : '在庫';
+  $('all').innerHTML = rows ? '<table aria-label="棚卸入力表"><colgroup><col class="col-food"><col class="col-state"><col><col class="col-more"></colgroup>' +
+    '<thead><tr><th scope="col">食材</th><th scope="col">状態</th><th scope="col">' + stockHeading +
+    '</th><th scope="col" aria-label="その他の操作"></th></tr></thead><tbody>' + rows + '</tbody></table>' :
+    '<p class="empty">該当する品目はありません</p>';
+  $('all').setAttribute('aria-busy','false');
+  $('list-caption').textContent = filter === 'supply' ? '不足している備品をタップして報告' : '在庫の数字・「入力」をタップして棚卸';
+}
+
+function togglePanel(button, panel) {
+  panel.hidden = !panel.hidden;
+  button.setAttribute('aria-expanded', String(!panel.hidden));
+}
+$('tools-toggle').onclick = () => togglePanel($('tools-toggle'), $('tools-panel'));
+$('buy-toggle').onclick = () => togglePanel($('buy-toggle'), $('buy-panel'));
+document.querySelectorAll('[data-filter]').forEach(b => b.onclick = () => {
+  if (!leaveCount()) return;
+  filter = b.dataset.filter;
+  $('more-filters').open = false;
+  $('more-filters').classList.toggle('has-filter', !!otherFilterNames[filter]);
+  $('more-filters').querySelector('summary').textContent = otherFilterNames[filter] || 'その他';
+  document.querySelectorAll('[data-filter]').forEach(f => f.setAttribute('aria-pressed', String(f.dataset.filter === filter)));
+  drawSheet();
+});
+document.addEventListener('click', e => {
+  if (!e.target.closest('#more-filters')) $('more-filters').open = false;
+});
+$('close-row-menu').onclick = () => $('row-menu').close();
+$('row-movement').onclick = () => { $('row-menu').close(); openMovement(menuItemId); };
+$('row-edit').onclick = () => { $('row-menu').close(); if (canManage) openItem(menuItemId); };
+
 function render() {
   const regular = items.filter(x => !isSupply(x));
   const shopping = items.filter(x => x.needs_reorder);
-  const visible = filter === 'supply' ? items.filter(isSupply) : filter === 'reorder' ? shopping :
-    regular.filter(x => filter === 'all' || (filter === 'unknown' ? !x.stock_known : x.stock_known));
   $('known').textContent = regular.filter(x => x.stock_known).length;
   $('unknown').textContent = regular.filter(x => !x.stock_known).length;
-  $('reorder').textContent = shopping.length;
+  $('reorder').textContent = $('buy-total').textContent = shopping.length;
   $('buy').innerHTML = shopping.map(x => {
     if (x.supply_flag) return '<div class="buyline"><div class="row"><b>' + esc(x.name) + '</b><span>' + levelName(x.supply_flag.level) +
-      '</span></div><button class="edit" data-report="done" data-id="' + x.id + '">補充済みにする</button></div>';
+      '</span></div><button data-report="done" data-id="' + x.id + '">補充済みにする</button></div>';
     return '<div class="buyline"><b>' + esc(x.name) + '</b>　' + (x.suggested_purchase_quantity > 0 ? num(x.suggested_purchase_quantity) + esc(x.unit) : '数量を確認') +
       '<div class="meta">' + esc(forecastText(x)) + (x.purchase_location ? ' ／ ' + esc(x.purchase_location) : '') + '</div></div>';
   }).join('') || '<p class="meta">買い出し・発注候補はありません</p>';
-  let group = '';
-  $('all').innerHTML = visible.map(x => {
-    const heading = group === x.inventory_group ? '' : '<h2>' + esc(x.inventory_group) + '</h2>';
-    group = x.inventory_group;
-    const actions = isSupply(x) ? ['low', 'out'].map(level =>
-      '<button class="edit" data-report="' + level + '" data-id="' + x.id + '">' + levelName(level) + '</button>').join('') :
-      '<button class="count" data-count="' + x.id + '">棚卸入力</button><button class="edit" data-movement="' + x.id + '">補充・廃棄</button>';
-    const stock = isSupply(x) ? (x.supply_flag ? levelName(x.supply_flag.level) : '') :
-      (x.stock_known ? '帳簿 ' + num(x.stock_quantity) + esc(x.unit) : '未棚卸');
-    return heading + '<article class="card"><div class="row"><b>' + esc(x.name) + '</b><strong>' + stock +
-      '</strong></div><p class="meta">' + esc(forecastText(x)) + '</p>' + actions +
-      (canManage ? '<button class="edit" data-edit="' + x.id + '">設定変更</button>' : '') + '</article>';
-  }).join('') || '<p>該当する品目はありません</p>';
+  if (activeCountId === null) drawSheet();
 }
 document.querySelector('main').addEventListener('click', async e => {
   const b = e.target.closest('button');
   if (!b) return;
-  if (b.dataset.count) openCount(Number(b.dataset.count));
-  if (b.dataset.edit) openItem(Number(b.dataset.edit));
-  if (b.dataset.movement) openMovement(Number(b.dataset.movement));
-  if (!b.dataset.report) return;
+  if (b.dataset.count) return openCount(b);
+  if (b.dataset.more) {
+    if (!leaveCount()) return;
+    menuItemId = Number(b.dataset.more);
+    const item = items.find(x => x.id === menuItemId);
+    $('row-title').textContent = item.name;
+    $('row-edit').hidden = !canManage;
+    $('row-movement').hidden = isSupply(item);
+    $('row-menu').showModal();
+  }
+  if (!b.dataset.report || busy || !leaveCount()) return;
   const item = items.find(x => x.id === Number(b.dataset.id));
   b.disabled = true;
   try {
@@ -87,6 +180,8 @@ async function load() {
     items = data.items || [];
     canManage = !!data.can_manage_items;
     $('store-name').textContent = '博多油そば151 · ' + data.store.name;
+    $('store-back').href = '/store-command.html?store_id=' + storeId;
+    $('prep-link').href = '/prep.html?store_id=' + storeId;
     $('add-item').hidden = $('recipe-link').hidden = !canManage;
     $('recipe-link').href = '/recipe-admin.html?store_id=' + storeId;
     $('projection-note').textContent = '青ネギ・桜えびは、直近28日間の確認済み消費量を対象商品の合計杯数で割って予測します。仕込みは ';
@@ -124,37 +219,97 @@ async function refreshPreview() {
     $('serving-note').textContent = selected.forecast_note || '';
     $('sales-cups').value = preview.servings ?? '';
     $('use-sample').disabled = !preview.can_learn;
+    if (!$('learning-fields').hidden && preview.rate == null) $('count-options').open = true;
     $('save-count').disabled = false;
     updateEstimate();
   } catch (err) {
     if (seq === previewVersion) $('count-estimate').textContent = err.message + '　開き直して再試行してください。';
   }
 }
-function openCount(id) {
+function closeCount(focus = false) {
+  if (activeCountId == null) return;
+  ++previewVersion;
+  preview = null;
+  const button = document.querySelector('[data-count="' + activeCountId + '"]');
+  $('editor-home').append($('count-editor'));
+  $('editing-line')?.remove();
+  button?.closest('tr').classList.remove('editing');
+  button?.setAttribute('aria-expanded','false');
+  activeCountId = null;
+  countDirty = false;
+  if (focus) button?.focus({preventScroll:true});
+}
+function leaveCount() {
+  if (busy) return false;
+  if (activeCountId != null && countDirty && !confirm('入力中の実数を閉じますか？')) return false;
+  closeCount();
+  return true;
+}
+function openCount(button) {
+  const id = Number(button.dataset.count);
+  if (activeCountId === id) { $('quantity').focus(); return; }
+  if (!leaveCount()) return;
   selected = items.find(x => x.id === id);
   if (!selected) return;
+  activeCountId = id;
+  lastCountBody = null;
   reviewRequest = crypto.randomUUID();
-  $('count-title').textContent = selected.name;
-  $('quantity').value = $('count-note').value = '';
-  $('count-meta').textContent = '';
-  $('count-modal').classList.add('open');
+  const row = button.closest('tr');
+  row.classList.add('editing');
+  button.setAttribute('aria-expanded','true');
+  const editorRow = document.createElement('tr');
+  editorRow.id = 'editing-line';
+  editorRow.className = 'editor-row';
+  const cell = editorRow.insertCell();
+  cell.colSpan = 4;
+  row.after(editorRow);
+  cell.append($('count-editor'));
+  const initial = selected.projected_stock_quantity ?? (selected.stock_known ? selected.stock_quantity : null);
+  $('quantity').value = initial == null || initial < 0 ? '' : String(Number(Number(initial).toFixed(2)));
+  $('quantity').setAttribute('aria-label', selected.name + 'の実在庫');
+  $('count-unit').textContent = selected.unit;
+  $('count-note').value = $('count-meta').textContent = '';
+  $('count-options').open = false;
+  $('options-label').textContent = selected.forecast_basis === 'servings' ? '販売杯数・平均への反映・メモ' : 'メモ・詳細';
+  $('quantity').focus({preventScroll:true});
+  $('quantity').select();
   refreshPreview();
 }
+$('cancel-count').onclick = () => { if (!busy) closeCount(true); };
+$('count-editor').addEventListener('input', () => { countDirty = true; });
 $('quantity').oninput = $('sales-cups').oninput = updateEstimate;
 $('session').onchange = refreshPreview;
 async function saveCount() {
-  if (!preview || busy) return;
+  if (!preview || busy || activeCountId == null) return;
   const qty = $('quantity').value;
   const cups = $('sales-cups').value;
   if (qty === '' || !Number.isFinite(Number(qty)) || Number(qty)<0) return alert('実在庫を0以上で入力してください');
   if (!$('learning-fields').hidden && cups !== '' && (!Number.isSafeInteger(Number(cups)) || Number(cups)<0)) return alert('販売杯数は0以上の整数で入力してください');
-  if (!confirm(selected.name + ' の実在庫を ' + num(qty) + selected.unit + ' で記録しますか？')) return;
-  busy = $('save-count').disabled = true;
+  const id = activeCountId, name = selected.name, unit = selected.unit;
+  busy = true;
+  $('count-inputs').disabled = true;
   try {
-    await api('POST', { action:'count', inventory_item_id:selected.id, request_id:reviewRequest, quantity:Number(qty), session:$('session').value,
+    const body = { action:'count', inventory_item_id:id, quantity:Number(qty), session:$('session').value,
       servings: $('learning-fields').hidden || cups === '' || Number(cups)===Number(preview.servings) ? null : Number(cups),
-      learn: !$('learning-fields').hidden && $('use-sample').checked, note: $('count-note').value });
-    $('count-modal').classList.remove('open');
+      learn: !$('learning-fields').hidden && $('use-sample').checked, note: $('count-note').value };
+    const signature = JSON.stringify(body);
+    if (lastCountBody && lastCountBody !== signature) reviewRequest = crypto.randomUUID();
+    lastCountBody = signature;
+    const result = await api('POST', { ...body, request_id:reviewRequest });
+    closeCount();
     await load();
-  } catch (err) { alert(err.message); } finally { busy = $('save-count').disabled = false; }
+    const recorded = result.count.quantity;
+    const message = name + '　' + num(recorded) + unit + ' を保存しました';
+    const refreshed = document.querySelector('[data-count="' + id + '"]');
+    if (refreshed) {
+      refreshed.closest('tr').classList.add('just-saved');
+      const mark = document.createElement('small');
+      mark.className = 'saved-mark';
+      mark.textContent = '✓';
+      mark.title = message;
+      refreshed.prepend(mark);
+      refreshed.focus({preventScroll:true});
+    }
+    $('msg').textContent = [message,$('msg').textContent].filter(Boolean).join(' ／ ');
+  } catch (err) { alert(err.message); } finally { busy = false; $('count-inputs').disabled = false; }
 }

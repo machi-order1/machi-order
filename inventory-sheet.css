@@ -1,0 +1,76 @@
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+:root { --ink:#17231d; --green:#214d38; --line:#dce1d9; --soft:#eff4ee }
+body { margin:0; color:var(--ink); background:#f6f6f1; font-family:var(--mo-font,system-ui,sans-serif) }
+main { max-width:850px; margin:auto; padding:12px max(12px,env(safe-area-inset-left)) 70px }
+a { color:var(--green) }
+button,select,input { font:inherit; color:inherit }
+button,summary { cursor:pointer }
+button { border:1px solid var(--line); background:#fff; border-radius:7px; padding:6px 10px }
+h1,h2,h3,p { margin:0 }
+h1 { font-size:clamp(23px,5vw,30px); line-height:1.3 }
+h2 { font-size:18px } h3 { font-size:15px; margin:12px 0 4px }
+.head-links,.heading-line,.sheet-caption,.row,.edit-actions,.tool-actions { display:flex; align-items:center; justify-content:space-between; gap:8px }
+.head-links { font-size:12px; color:#4b594f }
+.heading-line { margin:7px 0 9px }
+.heading-line button,.sheet-caption button { background:transparent; font-size:13px }
+.toolbar { position:relative; display:flex; gap:4px; align-items:stretch; padding:2px; background:#e6ebe3; border-radius:9px }
+.toolbar > button,.toolbar > details { flex:1; min-width:0 }
+.toolbar > button,.toolbar summary { font-size:14px; padding:8px 2px; white-space:nowrap; font-weight:650; border:0; background:transparent; text-align:center; border-radius:7px }
+.toolbar summary { list-style:none }
+.toolbar summary::-webkit-details-marker { display:none }
+.toolbar summary::after { content:' ▾'; font-size:10px }
+.toolbar button[aria-pressed=true],.toolbar details.has-filter > summary { background:var(--green); color:white }
+.filter-menu { position:absolute; top:100%; right:0; z-index:5; display:grid; gap:3px; min-width:175px; padding:5px; border:1px solid var(--line); border-radius:9px; background:white; box-shadow:0 5px 16px #15251b26 }
+.filter-menu button { text-align:left; padding:10px; font-size:14px; border:0 }
+.sheet-caption { min-height:35px; font-size:12px; color:#425648 }
+.sheet-caption button { border:0; font-weight:700; padding:6px }
+#msg { font-size:13px; color:var(--green) } #msg:not(:empty) { padding:5px 0 }
+#all { border:1px solid var(--line); border-radius:8px; background:white }
+table { width:100%; border-collapse:separate; border-spacing:0; table-layout:fixed; font-size:14px }
+.col-food { width:27% } .col-state { width:26% } .col-more { width:34px }
+th,td { padding:0 5px; text-align:left; vertical-align:middle; overflow-wrap:anywhere; border-bottom:1px solid #e8ece6 }
+thead th { position:sticky; top:0; z-index:1; padding:6px 5px; background:#e8eee7; color:#3b5343; font-size:12px; font-weight:650 }
+thead th:first-child { border-radius:7px 0 0 0 } thead th:last-child { border-radius:0 7px 0 0 }
+td:first-child,th:first-child { padding-left:9px }
+.sheet-row { height:40px }
+.sheet-row.family-start:not(:first-child) > * { border-top:1px solid #cad4c8 }
+.sheet-row th { font-weight:650 }
+.stage { color:#4a584e; font-size:13px }
+.section-title th { background:#f3f5f0; font-size:12px; padding:5px 9px; color:#4b5d50 }
+.value-cell,.more-cell { padding:0 }
+.value-button { width:100%; min-height:38px; display:flex; align-items:baseline; justify-content:flex-end; gap:4px; font-variant-numeric:tabular-nums; padding:6px 4px; border:0; background:transparent; color:var(--green) }
+.value-button strong { font-size:17px } .value-button small { color:#556759; font-size:11px }
+.value-button .enter { font-size:13px; font-weight:650; text-decoration:underline; text-underline-offset:3px }
+.more-cell button { width:100%; min-height:38px; padding:0; border:0; background:transparent; font-size:17px }
+.sheet-row.editing,.editor-row td { background:#eff6ee }
+.editor-row td { padding:10px }
+#count-editor { max-width:540px; margin:auto; font-size:14px }
+.edit-top { display:grid; grid-template-columns:minmax(0,1fr) minmax(100px,.75fr); gap:12px }
+#count-editor label,.sheet label { display:block; font-size:13px; font-weight:650 }
+#count-editor input:not([type=checkbox]),#count-editor select,.sheet input,.sheet select { width:100%; min-height:40px; font-size:16px; padding:6px 9px; background:white; border:1px solid #a7b5a8; border-radius:6px; display:block; margin:3px 0 5px }
+.input-unit { display:flex; align-items:center; gap:5px } .input-unit span { white-space:nowrap }
+#count-editor details { margin:6px 0 } #count-editor details summary { padding:4px 0; font-size:13px }
+#count-editor .tick { display:flex; gap:6px; align-items:center; margin:8px 0 }
+.tick input { width:20px; height:20px; flex:none }
+.edit-actions,.tool-actions { justify-content:flex-end; flex-wrap:wrap }
+.save { color:white; background:var(--green); border-color:var(--green); font-weight:700 }
+button:disabled { opacity:.5; cursor:default }
+.panel,dialog,.sheet { border:1px solid var(--line); background:white; border-radius:12px; padding:14px }
+.panel { margin:6px 0 9px; font-size:14px }
+.tool-actions { justify-content:flex-start } .tool-actions a { padding:6px }
+.meta,.historyline small { color:#526157; font-size:12px; line-height:1.5 }
+.panel details,.historyline,.buyline { padding:8px 0; border-top:1px solid var(--line) }
+.panel .meta { margin:8px 0 }.historyline small { display:block }
+#all .empty { padding:16px;font-size:14px }
+.report-actions { text-align:right }.report-actions button { font-size:12px; padding:6px }
+.modal { position:fixed; inset:0; background:#0007; display:none; z-index:10; padding:18px; overflow:auto }
+.modal.open { display:grid; place-items:center }.sheet,dialog { width:min(100%,480px); max-height:90dvh; overflow:auto }
+.sheet h2,dialog h2 { margin-bottom:12px }.actions { display:flex; gap:8px; margin-top:8px }.actions > * { flex:1; min-width:0 }
+.danger { color:#a82525; margin:12px 0 0 }.save,.actions button { min-height:38px }
+dialog::backdrop { background:#0006 } dialog .tool-actions button { min-height:40px }
+@media(min-width:600px) { main { padding-top:20px } .col-more { width:48px } .value-button { justify-content:flex-start } }
+
+#count-inputs { margin:0; padding:0; border:0; min-width:0 }
+.just-saved { background:#e7f3e8 }
+.report-actions [aria-pressed=true] { color:#fff; background:var(--green) }
