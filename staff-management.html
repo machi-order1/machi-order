@@ -203,6 +203,7 @@
           grid-column: 1/-1;
         }
       }
+    #staffPalette{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}#staffPalette button{font:inherit;font-size:12px;position:relative;background:white;border:1px solid #ddd;border-radius:6px;padding:4px;min-height:45px}#staffPalette button:before{content:"";display:block;height:14px;background:var(--swatch);border-radius:3px}#staffPalette [aria-pressed=true]{outline:2px solid #143c30;outline-offset:-2px;font-weight:bold}#staffPalette .used:after{content:"●";position:absolute;right:5px;top:1px;color:white;text-shadow:0 0 2px black}
     </style>
   </head>
   <body>
@@ -296,8 +297,9 @@
           <div class="muted" id="pinStatus">未設定</div>
         </div>
         <div class="field">
-          <label>メモ（任意）</label
-          ><textarea id="note" maxlength="500"></textarea>
+          <label for="staffPalette">シフト表の色</label><div id="staffPalette"></div><span class="muted" id="colorOwner"></span></div><div class="field">
+          <label for="note">得意な仕事・勤務上の特性・メモ（任意）</label
+          ><textarea placeholder="例：昼ピークの調理が得意、閉店作業は研修中" id="note" maxlength="500"></textarea>
         </div>
         <div class="msg" id="formMsg"></div>
         <div class="actions">
@@ -315,7 +317,8 @@
         </button>
       </div>
     </div>
-    <script>
+    <script type="module">
+      import {staffColors,rosterColor} from "./staff-colors.js";
       (() => {
         const API =
             "https://tejglrlkaqolbghoagqj.supabase.co/functions/v1/staff-admin-api",
@@ -416,7 +419,7 @@
                     x.employment_type === "fixed_salary"
                       ? `固定給 ${yen(x.monthly_salary)}／月`
                       : `時給 ${yen(x.hourly_wage)}`;
-                return `<article class="card staff ${x.active ? "" : "inactive"}"><div><div class="name">${esc(x.display_name)}</div><div class="chips">${stores || '<span class="chip">所属なし</span>'}${x.nationality ? `<span class="chip">${esc(x.nationality)}</span>` : ""}</div><div class="pay">${pay}</div><div class="muted">${x.auth_user_id ? "ログイン連携済み" : "ログイン未連携"}・店舗打刻${x.kiosk_pin_set ? "設定済み" : "未設定"}${x.active ? "" : "・退職済み"}</div></div><button class="btn edit" data-id="${x.id}">${x.active ? "編集" : "確認"}</button></article>`;
+                return `<article class="card staff ${x.active ? "" : "inactive"}"><div><div class="name"><i style="color:${rosterColor(x)}">●</i> ${esc(x.display_name)}</div><div class="chips">${stores || '<span class="chip">所属なし</span>'}${x.nationality ? `<span class="chip">${esc(x.nationality)}</span>` : ""}</div><div class="pay">${pay}</div><div class="muted">${x.auth_user_id ? "ログイン連携済み" : "ログイン未連携"}・店舗打刻${x.kiosk_pin_set ? "設定済み" : "未設定"}${x.active ? "" : "・退職済み"}</div></div><button class="btn edit" data-id="${x.id}">${x.active ? "編集" : "確認"}</button></article>`;
               })
               .join("") ||
             '<div class="card muted">該当するスタッフはいません</div>';
@@ -438,7 +441,27 @@
             })
             .join("");
         }
+        let selectedColor;
+        function pickColors(person) {
+          const peers=data.staff.filter(p=>p.active && p.id!==person?.id);
+          const previous=person && localStorage.getItem("shift-color-live-"+person.id);
+          selectedColor=person?rosterColor({...person,shift_color:person.shift_color||previous}):(staffColors.find(([,c])=>!peers.some(p=>rosterColor(p)===c))||staffColors[0])[1];
+          const draw=()=>{
+            $("#staffPalette").replaceChildren();
+            const choices=staffColors.some(([,c])=>c===selectedColor)?staffColors:[...staffColors,["以前の色",selectedColor]];
+            for(const [name,color] of choices){
+              const owners=peers.filter(p=>rosterColor(p)===color).map(p=>p.display_name).join("・");
+              const b=document.createElement("button");b.type="button";b.style.setProperty("--swatch",color);
+              b.textContent=name;b.title=name+"　"+(owners||"未使用");b.setAttribute("aria-pressed",String(color===selectedColor));
+              if(owners)b.className="used";
+              b.onclick=()=>{selectedColor=color;draw();};$("#staffPalette").append(b);
+            }
+            const names=peers.filter(p=>rosterColor(p)===selectedColor).map(p=>p.display_name);
+            $("#colorOwner").textContent=names.length?"同じ色を使用中："+names.join("・"):"ほかのスタッフはこの色を使っていません";
+          };draw();
+        }
         function open(x = null) {
+          pickColors(x);
           $("#staffId").value = x?.id || "";
           $("#title").textContent = x ? "スタッフ編集" : "スタッフ追加";
           $("#name").value = x?.display_name || "";
@@ -511,6 +534,7 @@
               employment_type: $("#type").value,
               hourly_wage: Number($("#wage").value || 1150),
               monthly_salary: Number($("#salary").value),
+              shift_color: selectedColor,
               nationality: $("#nationality").value,
               note: $("#note").value,
               kiosk_pin: $("#kioskPin").value,
