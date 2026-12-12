@@ -284,7 +284,85 @@ function candidateList(box,date,start,end,role){
   if(!candidates.length)box.append(node("p","この担当ができるスタッフの登録がありません"));
 }
 
+const palette=["#3f51a6","#ac4024","#327049","#8a337e","#53636f","#99651b","#006e80","#a83751","#6551a1","#256d9c"];
+const minutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3,5));
+function staffColor(id){
+  const saved=localStorage.getItem("shift-color-"+(preview?"demo":"live")+"-"+id);
+  return /^#[\da-f]{6}$/i.test(saved||"")?saved:palette[Math.abs(Number(id)||0)%palette.length];
+}
+function drawCalendar(){
+  const grid=$("calendar-grid"), totals=$("calendar-totals"), panel=$("calendar-panel");
+  grid.replaceChildren();totals.replaceChildren();panel.replaceChildren();
+  const dates=board.days.map(d=>d.work_date);
+  const shifts=board.shifts.filter(s=>dates.includes(s.date)&&s.start&&s.end&&minutes(s.end)>minutes(s.start));
+  const byStaff=new Map(board.staff.map(p=>[p.id,p]));
+  const daily=board.days.map(day=>{
+    const gaps=lunchStatus(board,day.work_date).filter(b=>b.missing||b.trainerMissing).map(b=>({...b,role:b.trainerMissing?"指導担当":"スタッフ"}));
+    const off=!day.trading_enabled||day.mode==="closed";
+    if(!off)for(const g of coverage(day,board.shifts,board.staff).gaps){
+      gaps.push({...g,role:g.roles[0].replace(/ \d+人$/,""),roles:g.roles});
+    }
+    return {day,off,gaps};
+  });
+  const times=[...shifts,...daily.flatMap(d=>d.gaps)];
+  const first=Math.floor(Math.min(600,...times.map(s=>minutes(s.start)))/60)*60;
+  const last=Math.ceil(Math.max(900,...times.map(s=>minutes(s.end)),...daily.filter(d=>!d.off).map(d=>minutes(d.day.ends)))/60)*60;
+  const length=last-first;
+  grid.style.setProperty("--hours",length/60);
+  grid.append(node("span"));
+  for(const date of dates)grid.append(node("b",weekday(date)+" "+Number(date.slice(-2)),"cal-date"));
+  const axis=node("div",null,"cal-axis");
+  for(let m=first;m<=last;m+=60){const t=node("span",String(m/60));t.style.top=(m-first)*100/length+"%";axis.append(t);}
+  grid.append(axis);
+  function open(title,body){
+    const close=node("button","閉じる");close.onclick=()=>panel.replaceChildren();
+    panel.replaceChildren(node("h3",title),close,body);panel.scrollIntoView({block:"nearest"});
+  }
+  for(const {day,off,gaps} of daily){
+    const col=node("div",null,"cal-col"), date=day.work_date;
+    const events=shifts.filter(s=>s.date===date).map(s=>({...s,name:byStaff.get(s.staff_id)?.name||"名簿未登録"}));
+    events.push(...gaps.map(g=>({...g,gap:true,name:"＋"+(g.role==="スタッフ"?"募集":g.role)})));
+    events.sort((a,b)=>minutes(a.start)-minutes(b.start)||minutes(b.end)-minutes(a.end));
+    let group=[],ends=[];
+    function paint(){
+      for(const e of group){
+        const b=node("button",e.name,e.gap?"cal-gap":"cal-event");
+        const color=e.gap?"":staffColor(e.staff_id);
+        if(color){b.style.backgroundColor=color;
+          const rgb=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+          b.style.color=rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722>.179?"#000":"#fff";}
+        b.style.top=(minutes(e.start)-first)*100/length+"%";b.style.height=(minutes(e.end)-minutes(e.start))*100/length+"%";
+        b.style.left=e.lane*100/ends.length+"%";b.style.width=100/ends.length+"%";
+        const duration=e.start.slice(0,5)+"〜"+e.end.slice(0,5);
+        b.title=date+" "+duration+" "+e.name;b.setAttribute("aria-label",b.title);
+        b.onclick=()=>{const body=node("div");if(e.gap){
+          for(const r of e.roles||[e.role])candidateList(body,date,e.start,e.end,r.replace(/ \d+人$/,""));
+        }else body.append(node("strong",e.name));open(date+"（"+weekday(date)+"） "+duration,body);};
+        col.append(b);
+      }
+      group=[];ends=[];
+    }
+    for(const e of events){
+      const start=minutes(e.start);
+      if(group.length&&ends.every(end=>end<=start))paint();
+      const free=ends.findIndex(end=>end<=start);e.lane=free<0?ends.length:free;
+      ends[e.lane]=minutes(e.end);group.push(e);
+    }
+    paint();grid.append(col);
+  }
+  $("calendar-title").textContent=(board.stores.find(s=>Number(s.id)===Number(board.store))?.name||"")+"　"+dates[0].slice(5).replace("-","/")+"〜"+dates[6].slice(5).replace("-","/")+(preview?"（見本）":"");
+  $("calendar-note").textContent=daily.every(d=>d.off)?"夜営業は休止中":"";
+  for(const p of board.staff){
+    const shiftsForPerson=shifts.filter(s=>s.staff_id===p.id);
+    const duration=shiftsForPerson.reduce((sum,s)=>sum+minutes(s.end)-minutes(s.start),0);
+    const row=node("div",null,"cal-total"),color=node("input");color.type="color";color.value=staffColor(p.id);color.setAttribute("aria-label",p.name+"の表示色");
+    color.onchange=()=>{localStorage.setItem("shift-color-"+(preview?"demo":"live")+"-"+p.id,color.value);drawCalendar();};
+    row.append(color,node("b",p.name),node("span",new Set(shiftsForPerson.map(s=>s.date)).size+"日・"+shiftsForPerson.length+"枠・"+Math.floor(duration/60)+"時間"+(duration%60?duration%60+"分":"")));totals.append(row);
+  }
+}
+
 function render() {
+  drawCalendar();$("calendar").hidden=false;
   drawWeek();
   $("controls").hidden=false;
   $("store").replaceChildren(...board.stores.map(s=>new Option(s.name,s.id)));
@@ -304,7 +382,7 @@ function render() {
 }
 async function load(feedback="") {
   const id=++requestId, store=$("store").value || new URLSearchParams(location.search).get("store_id") || "",date=$("from").value;
-  $("week").hidden=true;$("all-days").open=false;
+  $("calendar").hidden=true;$("week").hidden=true;$("all-days").open=false;
   $("days").replaceChildren();$("policy").hidden=$("people").hidden=true;message("読み込み中…");
   try {
     if(!date)throw Error("表示開始日を選んでください。");
@@ -319,8 +397,9 @@ async function load(feedback="") {
     message(preview?"見本 · スタッフ名と勤務は架空です":feedback);
   }catch(error){if(id===requestId)message((feedback?feedback+" ":"")+error.message);}
 }
+$("share").onclick=()=>{const on=document.body.classList.toggle("sharing");$("share").textContent=on?"戻る":"共有用表示";window.scrollTo(0,0);};
 const initialDate=new URLSearchParams(location.search).get("from")||"";
-$("from").value=/^\d{4}-\d{2}-\d{2}$/.test(initialDate)?initialDate:today;
+$("from").value=/^\d{4}-\d{2}-\d{2}$/.test(initialDate)?initialDate:add(today,-new Date(today+"T12:00:00Z").getUTCDay());
 $("from").onchange=$("store").onchange=()=>load();
 $("prev").onclick=()=>{$("from").value=add($("from").value,-7);load();};
 $("next").onclick=()=>{$("from").value=add($("from").value,7);load();};
