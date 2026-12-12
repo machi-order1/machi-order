@@ -18,7 +18,7 @@ async function call(action,data={},store=Number($("store").value)||1){
 }
 const roomKey=()=>[$("store").value,$("room").value].join("/");
 function exampleThread(){
-  if(!examplePosts.has(roomKey())) examplePosts.set(roomKey(),[{id:1,name:"見本・店長",body:$("room").value?"明日の入り時間を確認できますか？":"土曜の夜、研修のフォローをお願いします。",created_at:new Date().toISOString(),reads:0}]);
+  if(!examplePosts.has(roomKey())) examplePosts.set(roomKey(),[{id:1,name:people.find(p=>p.id===$("room").value)?.name||"山本 陽子",body:$("room").value?"明日の入り時間を確認できますか？":"土曜の夜、研修のフォローをお願いします。",created_at:new Date().toISOString(),reads:0}]);
   const thread=examplePosts.get(roomKey());
   if(thread.length===1)thread.push({id:2,mine:true,body:"はい、確認しました！",created_at:new Date().toISOString(),reads:1});
   return thread;
@@ -124,7 +124,7 @@ async function refresh(){
 async function storeChanged(){
   const stamp=++version;
   resetRoom();$("shifts").replaceChildren();$("room").replaceChildren();$("body").value="";$("send").disabled=true;
-  people=preview?[{id:"demo",name:"見本・店長"},...["指導担当","新人","通常スタッフ","指導担当B"].map((name,i)=>({id:"demo-"+(i+1),name:"見本・"+name}))]:await call("people");
+  people=preview?[{id:"demo",name:"見本・店長"},...["山本 陽子","森 はるか","中村 翔太","田中 葵"].map((name,i)=>({id:"demo-"+(i+1),name}))]:await call("people");
   if(stamp!==version)return;
   for(const [id,name] of [["","店舗グループ"],...people.map(p=>[p.id,p.name])]){
     const opt=new Option(name,id);opt.dataset.label=name;$("room").add(opt);
