@@ -145,7 +145,7 @@ expect('厨房から口頭注文をすぐ開ける', uiConfig.includes('oral-ord
 expect('白木原会計は店舗ID2だけを表示', uiConfig.includes("raw.includes('/functions/v1/')") && uiConfig.includes("url.searchParams.set('store_id',String(storeId))"));
 expect('厨房でQR・口頭・持帰りを区別', kitchen.includes('スタッフ口頭注文') && kitchen.includes('お客様QR注文') && kitchenApi.includes('entry_channel'));
 expect('オーナーと管理者も厨房操作可能', kitchenApi.includes("'owner', 'admin', 'manager', 'kitchen', 'staff'"));
-expect('白木原厨房は店舗ID2指定にも対応', uiConfig.includes("kitchenParams.get('store_id')==='2'"));
+expect('厨房の口頭注文は表示中の店舗を使用', uiConfig.includes('white=window.MACHI_STORE_ID===2') && uiConfig.includes("'/staff-order.html?store_id='+(white?'2':'1')"));
 expect('新しいスタッフ管理画面もオフライン対象', ['shift-review.html','staff-management.html','attendance-kiosk.html','payroll.html'].every((path) => worker.includes(`/${path}`)));
 expect('店舗ホームに改行記号を表示しない', !((await source('store-command.html')).includes('\\n<div class="wrap"')));
 

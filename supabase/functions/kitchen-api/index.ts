@@ -3,7 +3,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 const headers = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization,content-type,apikey',
-  'Access-Control-Allow-Methods': 'GET,PATCH,OPTIONS',
+  'Access-Control-Allow-Methods': 'GET,POST,PATCH,OPTIONS',
   'Content-Type': 'application/json; charset=utf-8',
 }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers })
@@ -20,6 +20,21 @@ Deno.serve(async (req: Request) => {
     const url = new URL(req.url), storeId = Number(url.searchParams.get('store_id') || 1)
     const { data: membership } = await sb.from('store_memberships').select('role').eq('user_id', user.id).eq('store_id', storeId).eq('active', true).maybeSingle()
     if (!membership) return json({ error: 'この店舗を操作する権限がありません' }, 403)
+
+    if (req.method === 'POST') {
+      const body = await req.json().catch(() => ({}))
+      const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+      const action = body.device_test
+      if (!['start','status','send','receive','heard','silent','close'].includes(action) ||
+          !uuid.test(body.test_id || '') || (!['status','send'].includes(action) && !uuid.test(body.receiver_key || '')))
+        return json({ error: '端末テストのQRを読み直してください' }, 400)
+      const { data, error } = await sb.rpc('kitchen_device_test', {
+        p_store: storeId, p_id: body.test_id, p_action: action,
+        p_receiver: ['status','send'].includes(action) ? null : body.receiver_key,
+      })
+      if (error) throw error
+      return json(data)
+    }
 
     if (req.method === 'GET') {
       // Show only the current Japanese business day in the working queue.
