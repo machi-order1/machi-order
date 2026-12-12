@@ -27,34 +27,16 @@
   historyButton.textContent = '過去の未整理注文を確認';
   historyButton.style.margin = '0 0 14px';
   summary.after(historyButton);
-  let showingHistory = false;
   historyButton.addEventListener('click', async () => {
     showingHistory = !showingHistory;
     historyButton.textContent = showingHistory ? '今日の注文へ戻る' : '過去の未整理注文を確認';
     first = true;
     orders = [];
+    render();
+    sync.textContent = '読み込み中…';
+    app.innerHTML = '<div class="empty">注文を読み込んでいます…</div>';
     await load();
   });
-  const originalLoad = load;
-  load = async function () {
-    // The existing loader uses BASE for authenticated polling.
-    const currentBase = BASE;
-    if (!showingHistory) return originalLoad();
-    const t = await token();
-    if (!t) return originalLoad();
-    try {
-      const response = await fetch(currentBase + '&scope=history', { headers: { Authorization: 'Bearer ' + t } });
-      const result = await response.json();
-      if (response.status === 401) { clearSession(); location.replace(LOGIN_URL); return; }
-      if (!response.ok) throw Error(result.error || '履歴を取得できません');
-      orders = result.orders || [];
-      sync.textContent = '過去の未整理注文（閲覧のみ）';
-      render();
-    } catch (error) {
-      sync.textContent = '再接続中';
-      app.innerHTML = '<div class="error">' + esc(error.message) + '</div>';
-    }
-  };
   const oldRender = render;
   render = function () {
     oldRender();
@@ -63,6 +45,7 @@
     summary.innerHTML = `<strong>${storeName}・対応中</strong><span class="summary-chip ${newly ? 'alert' : ''}">● 新規 ${newly}件</span><span class="summary-chip ${cooking ? 'warn' : ''}">● 調理中 ${cooking}件</span><span class="summary-note">提供後と会計は会計画面で確認</span>`;
     if (showingHistory) {
       summary.innerHTML = '<strong>過去の未整理注文・閲覧のみ</strong><span class="summary-note">古い注文を今から調理・提供しないでください。記録は保存されています。</span>';
+      if (!orders.length && app.querySelector('.empty')) app.querySelector('.empty').textContent = '過去の未整理注文はありません';
       document.querySelectorAll('.card .act').forEach(button => button.remove());
     }
     const visible = orders.filter(o => filter === 'all' || o.status === filter);
