@@ -1,59 +1,193 @@
 <!doctype html>
-<html lang="ja"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>希望シフトを提出｜MACHI ORDER</title><script src="/machi-ui-config.js"></script>
-<link rel="stylesheet" href="/machi-design-system.css">
-<style>
-*{box-sizing:border-box}body{margin:0;background:#f7f3ee;color:#171717;font:16px -apple-system,sans-serif}main{max-width:620px;margin:auto;padding:20px 16px 64px}section,fieldset{background:white;border:1px solid #ddd;border-radius:14px;padding:14px;margin:12px 0}h1{margin:8px 0}label,button,input{font:inherit}button,input{padding:9px;border-radius:8px;background:white;border:1px solid #bbb}button{cursor:pointer}.submit{background:#171717;color:white}p{margin:10px 0}.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}small{color:#555}
-</style></head><body><main>
-<a id="back" href="/my-shifts.html">← マイシフト</a><h1>希望シフトを提出</h1>
-<section><b id="store"></b><p><label>表示開始日 <input type="date" id="start" required></label></p></section>
-<p id="message" role="status"></p><div id="days"></div>
-<template id="card"><fieldset><b class="date"></b><p class="status"></p>
-<div class="actions"><label>開始 <input type="time" class="from"></label><label>終了 <input type="time" class="to"></label></div>
-<div class="actions"><button class="submit">入れます</button><button class="off">休み希望</button></div><p class="feedback" role="status"></p></fieldset></template>
-</main><script src="/personal-shift-api.js"></script><script>
-const api = personalShifts;
-const start = document.querySelector('#start'), days = document.querySelector('#days'), message = document.querySelector('#message');
-document.querySelector('#store').textContent = api.storeName;
-const today = api.today();
-start.value = api.addDays(today, -((new Date(today+'T00:00Z').getUTCDay()+6)%7));
-function draw(day, row) {
-  const card = document.querySelector('#card').content.firstElementChild.cloneNode(true);
-  const from = card.querySelector('.from'), to = card.querySelector('.to'), feedback = card.querySelector('.feedback');
-  card.querySelector('.date').textContent = new Intl.DateTimeFormat('ja-JP',{month:'long',day:'numeric',weekday:'short',timeZone:'UTC'}).format(new Date(day+'T00:00Z'));
-  from.value = (row?.available_from || '10:30').slice(0,5);
-  to.value = (row?.available_to || '15:00').slice(0,5);
-  function status(value) {
-    card.querySelector('.status').textContent = !value ? '未提出' : value.preference === 'unavailable' ? '提出済み · 休み希望' : '提出済み · '+value.available_from?.slice(0,5)+'〜'+value.available_to?.slice(0,5);
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>希望シフトを提出｜MACHI ORDER</title>
+  <script src="/machi-ui-config.js"></script>
+  <link rel="stylesheet" href="/machi-design-system.css">
+  <style>
+    body {margin:0; background:#f7f3ee; color:#171717; font:16px var(--mo-font,sans-serif)}
+    main {max-width:620px; margin:auto; padding:20px 16px 64px}
+    h1 {margin:8px 0; font-size:1.6rem}
+    section, fieldset {min-width:0; margin:12px 0; padding:16px; background:white; border:1px solid #d8d6d2; border-radius:14px}
+    label, input, button {font:inherit}
+    input, button {min-height:44px; border:1px solid #a6a6a2; border-radius:9px; padding:7px 9px; background:#fff; color:#202321}
+    label {display:inline-flex; align-items:center; gap:6px}
+    .store-line, .heading, .times, .choices {display:flex; flex-wrap:wrap; align-items:center; gap:10px}
+    .store-line, .heading {justify-content:space-between}
+    .week {display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:3px; margin-top:14px}
+    .week:empty, .feedback:empty, #message:empty {display:none}
+    [data-state] {--ink:#515456; --wash:#f1f2f1; --edge:#a3a7a5}
+    [data-state="available"] {--ink:#116047; --wash:#eaf7f0; --edge:#258565}
+    [data-state="unavailable"] {--ink:#963650; --wash:#fff0f4; --edge:#b64d69}
+    .week a {display:grid; place-content:center; gap:2px; min-height:48px; background:var(--wash); color:var(--ink); text-align:center; text-decoration:none; border-radius:8px; font-size:.8rem}
+    .week small {font-size:.65rem; font-weight:700}
+    fieldset {border-inline-start:5px solid var(--edge); scroll-margin-top:12px}
+    h2 {font-size:1.12rem; margin:0}
+    .badge {padding:4px 10px; background:var(--wash); color:var(--ink); border-radius:20px; font-size:.85rem; font-weight:750}
+    .saved-time {margin:9px 0 0; color:var(--ink); font-weight:650; font-variant-numeric:tabular-nums}
+    .times {margin:14px 0 10px}
+    .times input {min-width:0; max-width:100%}
+    .choices {align-items:stretch; flex-wrap:nowrap; gap:8px}
+    .choices button {flex:1; cursor:pointer; font-weight:650}
+    .choices button[aria-pressed="true"] {background:var(--ink); border-color:var(--ink); color:white}
+    .choices button[aria-pressed="true"]::before {content:"✓ "; font-weight:800}
+    .choices button[data-pending] {outline:2px dashed #7d5511; outline-offset:2px}
+    .feedback {margin:10px 0 0; font-size:.9rem; font-weight:650}
+    .feedback[data-kind="draft"] {color:#775114}
+    .feedback[data-kind="error"] {color:#962f32}
+  </style>
+</head>
+<body><main>
+  <a id="back" href="/my-shifts.html">← マイシフト</a>
+  <h1>希望シフトを提出</h1>
+  <section>
+    <div class="store-line"><b id="store"></b><label>表示開始日 <input type="date" id="start" required></label></div>
+    <nav class="week" aria-label="日別の提出状況"></nav>
+  </section>
+  <p id="message" role="status"></p>
+  <div id="days"></div>
+  <template id="card">
+    <fieldset>
+      <div class="heading"><h2 class="date"></h2><span class="badge"></span></div>
+      <p class="saved-time" hidden></p>
+      <div class="times">
+        <label>開始 <input type="time" class="from"></label>
+        <label>終了 <input type="time" class="to"></label>
+      </div>
+      <div class="choices">
+        <button type="button" class="submit" aria-pressed="false">入れます</button>
+        <button type="button" class="off" aria-pressed="false">休み希望</button>
+      </div>
+      <p class="feedback" role="status"></p>
+    </fieldset>
+  </template>
+</main>
+<script src="/personal-shift-api.js"></script>
+<script>
+  const api = personalShifts;
+  const start = document.querySelector('#start');
+  const days = document.querySelector('#days');
+  const weekNav = document.querySelector('.week');
+  const message = document.querySelector('#message');
+  document.querySelector('#store').textContent = api.storeName;
+  document.querySelector('#back').href = '/my-shifts.html?store_id=' + api.store;
+  const today = api.today();
+  start.value = api.addDays(today, -((new Date(today + 'T00:00Z').getUTCDay() + 6) % 7));
+  const dateFormat = new Intl.DateTimeFormat('ja-JP', {month:'long', day:'numeric', weekday:'short', timeZone:'UTC'});
+  const dayFormat = new Intl.DateTimeFormat('ja-JP', {weekday:'short', timeZone:'UTC'});
+  let pendingSaves = 0;
+
+  function draw(day, row) {
+    const card = document.querySelector('#card').content.firstElementChild.cloneNode(true);
+    const date = new Date(day + 'T00:00Z');
+    const title = card.querySelector('.date');
+    const badge = card.querySelector('.badge');
+    const savedTime = card.querySelector('.saved-time');
+    const from = card.querySelector('.from');
+    const to = card.querySelector('.to');
+    const available = card.querySelector('.submit');
+    const off = card.querySelector('.off');
+    const feedback = card.querySelector('.feedback');
+    card.id = 'day-' + day;
+    title.id = 'title-' + day;
+    title.textContent = dateFormat.format(date);
+    card.setAttribute('aria-labelledby', title.id);
+
+    const link = document.createElement('a');
+    link.href = '#' + card.id;
+    link.append(date.getUTCDate() + '(' + dayFormat.format(date) + ')');
+    const shortStatus = document.createElement('small');
+    link.append(shortStatus);
+    weekNav.append(link);
+
+    function savedFrom() { return (row?.available_from || '10:30').slice(0, 5); }
+    function savedTo() { return (row?.available_to || '15:00').slice(0, 5); }
+    function hasEdits() { return from.value !== savedFrom() || to.value !== savedTo(); }
+    function showFeedback(text, kind = '') {
+      feedback.dataset.kind = kind;
+      feedback.textContent = text;
+    }
+    function renderSaved() {
+      const state = !row ? 'empty' : row.preference === 'unavailable' ? 'unavailable' : 'available';
+      const label = {empty:'未提出', available:'入れます', unavailable:'休み希望'}[state];
+      card.dataset.state = link.dataset.state = state;
+      badge.textContent = row ? '提出済み · ' + label : label;
+      shortStatus.textContent = {empty:'未提出', available:'入れる', unavailable:'休み'}[state];
+      link.setAttribute('aria-label', title.textContent + ' ' + badge.textContent);
+      available.setAttribute('aria-pressed', String(state === 'available'));
+      off.setAttribute('aria-pressed', String(state === 'unavailable'));
+      savedTime.hidden = state !== 'available';
+      savedTime.textContent = savedTime.hidden ? '' : (row.available_from && row.available_to
+        ? '提出時間 ' + row.available_from.slice(0, 5) + '〜' + row.available_to.slice(0, 5) : '提出時間の指定なし');
+      from.value = savedFrom();
+      to.value = savedTo();
+      available.textContent = '入れます';
+    }
+    function edit() {
+      const dirty = hasEdits();
+      available.textContent = dirty ? (card.dataset.state === 'available' ? 'この時間で更新' : 'この時間で提出') : '入れます';
+      showFeedback(dirty ? '時間を変更しました（未保存）' : '', dirty ? 'draft' : '');
+    }
+
+    async function save(canWork) {
+      if (card.disabled) return;
+      if (canWork && (!from.value || !to.value || from.value >= to.value)) {
+        showFeedback('開始は終了より早い時刻を選んでください。まだ保存されていません。', 'error');
+        return;
+      }
+      const button = canWork ? available : off;
+      card.disabled = true;
+      button.dataset.pending = '';
+      pendingSaves++;
+      start.disabled = true;
+      showFeedback((canWork ? '入れます（' + from.value + '〜' + to.value + '）' : '休み希望') + 'を保存中…');
+      try {
+        const preference = canWork ? (row?.preference === 'preferred' ? 'preferred' : 'available') : 'unavailable';
+        const result = await api.request('', {action:'availability', work_date:day, preference, note:row?.note ?? null,
+          available_from:canWork ? from.value : null, available_to:canWork ? to.value : null});
+        if (!result.data || result.data.work_date !== day || result.data.preference !== preference) throw Error();
+        row = result.data;
+        renderSaved();
+        showFeedback('保存しました');
+      } catch (error) {
+        showFeedback('保存を確認できませんでした。通信を確認して、もう一度押してください。' + (error.message || ''), 'error');
+      } finally {
+        delete button.dataset.pending;
+        card.disabled = false;
+        start.disabled = --pendingSaves > 0;
+      }
+    }
+    from.oninput = to.oninput = from.onchange = to.onchange = edit;
+    available.onclick = () => save(true);
+    off.onclick = () => save(false);
+    renderSaved();
+    days.append(card);
   }
-  status(row);
-  async function save(available) {
-    if (available && (!from.value || !to.value || from.value >= to.value)) { feedback.textContent='開始・終了時刻を確認してください'; return; }
-    card.disabled = true;
-    feedback.textContent = '保存中…';
+
+  let revision = 0;
+  async function load() {
+    const week = start.value;
+    const current = ++revision;
+    days.replaceChildren();
+    weekNav.replaceChildren();
+    message.textContent = '';
+    if (!week || !start.validity.valid) return;
+    message.textContent = '読み込み中…';
     try {
-      const result = await api.request('', {action:'availability',work_date:day,preference:available?'available':'unavailable',available_from:available?from.value:null,available_to:available?to.value:null});
-      status(result.data); feedback.textContent='保存しました';
-    } catch(error) { feedback.textContent=error.message; } finally { card.disabled=false; }
+      const result = await api.range(week, api.addDays(week, 6));
+      if (current !== revision) return;
+      const mine = api.ownRows(result.availability || []);
+      for (let offset = 0; offset < 7; offset++) {
+        const day = api.addDays(week, offset);
+        draw(day, mine.find(row => row.work_date === day));
+      }
+      message.textContent = '';
+    } catch (error) {
+      if (current === revision) message.textContent = error.message;
+    }
   }
-  card.querySelector('.submit').onclick=()=>save(true);
-  card.querySelector('.off').onclick=()=>save(false);
-  days.append(card);
-}
-let revision=0;
-async function load() {
-  const week=start.value, current=++revision;
-  days.replaceChildren(); message.textContent='';
-  if (!week || !start.validity.valid) return;
-  message.textContent='読み込み中…';
-  try {
-    const result=await api.range(week,api.addDays(week,6));
-    if(current!==revision)return;
-    const mine=api.ownRows(result.availability || []);
-    for(let offset=0;offset<7;offset++){const day=api.addDays(week,offset);draw(day,mine.find(row=>row.work_date===day));}
-    message.textContent='';
-  } catch(error) {if(current===revision)message.textContent=error.message;}
-}
-start.onchange=load;load();
+  start.onchange = load;
+  load();
 </script></body></html>
