@@ -50,7 +50,7 @@ jobs:
       - name: Check receipt and invoice OCR suggestions
         run: node --experimental-strip-types scripts/test-receipt-parser.mjs && node --experimental-strip-types scripts/test-invoice-parser.mjs
       - name: Check kitchen and two-store boundaries
-        run: node --check kitchen-tablet.js && node scripts/kitchen-omission-test.mjs && node scripts/two-store-checkout-test.mjs
+        run: node --check kitchen-tablet.js && node scripts/kitchen-omission-test.mjs && node scripts/two-store-checkout-test.mjs && node tests/order-list-sync.mjs
       - name: Check practice clock-in reports
         run: node tests/attendance-arrival-report.mjs
       - name: Check attendance pay estimates
