@@ -1,3 +1,4 @@
+import {assignmentPlan,openingKey} from "./week-assignment.js";
 import {rosterColor,staffColors,shiftInk} from "./staff-colors.js";
 import {lunchStatus} from "./week-coverage.js";
 import {coverage,defaults,fits,modes,requiredRoles,roleNames,skills,validCounts} from "./evening-coverage.js";
@@ -291,17 +292,79 @@ function staffColor(id){
   const local=localStorage.getItem("shift-color-"+(preview?"demo":"live")+"-"+id);
   return rosterColor({id,shift_color:person?.shift_color||local});
 }
+let choosing = false, chosenStaff = "", placing = false;
+const picked = new Map();
+const gapButtons = new Map();
+function closeAssignment() {
+  choosing = false; chosenStaff = ""; picked.clear();
+  $("assignment").hidden = true; $("assignment-reload").hidden = true;
+  $("start-assignment").setAttribute("aria-expanded","false");
+  for (const b of gapButtons.values()) b.removeAttribute("aria-pressed");
+}
+function showAssignment() {
+  choosing = true;
+  $("start-assignment").setAttribute("aria-expanded","true");
+  $("assignment").hidden = false;
+  const selector = $("assignment-staff");
+  if (!selector.options.length) {
+    selector.replaceChildren(new Option("スタッフを選ぶ",""), ...board.staff.map(p => new Option(p.name,p.id)));
+  }
+  selector.value = chosenStaff;
+  for (const [key,b] of gapButtons) b.setAttribute("aria-pressed",String(picked.has(key)));
+  const person = board.staff.find(p => String(p.id) === chosenStaff);
+  const plan = person && assignmentPlan(board,picked.values(),person);
+  const summary = $("assignment-summary");
+  const lines = plan?.runs ?? [...picked.values()];
+  summary.textContent = lines.map(s => dateLabel(s.date) + " " + s.start + "〜" + s.end).join(" ／ ");
+  $("assignment-status").textContent = plan?.errors[0] || plan?.warnings.join(" ／ ") ||
+    (picked.size ? (person ? "" : "配置するスタッフを選んでください。") : "表の「＋募集」をタップ。もう一度タップすると選択を外せます。");
+  const submit = $("assignment-save");
+  submit.disabled = !person || !picked.size || Boolean(plan?.errors.length) || placing;
+  submit.textContent = (plan?.warnings.length ? "口頭確認済みとして" : "") + (picked.size ? picked.size + "枠を" : "") + (preview ? "見本に配置" : "配置する");
+}
+function dateLabel(date) {return Number(date.slice(5,7)) + "/" + Number(date.slice(-2)) + "（" + weekday(date) + "）";}
+$("assignment-staff").onchange = e => {chosenStaff = e.target.value; showAssignment();};
+$("start-assignment").onclick = () => {if (!choosing) showAssignment(); else $("assignment-staff").focus();};
+$("assignment-close").onclick = () => {closeAssignment(); $("calendar-panel").replaceChildren();};
+$("assignment-save").onclick = async () => {
+  const owner = board, person = board.staff.find(p => String(p.id) === chosenStaff);
+  if (placing || !choosing || !person || !picked.size) return;
+  const plan = assignmentPlan(board,picked.values(),person);
+  if (plan.errors.length) return showAssignment();
+  placing = true;
+  const main = document.querySelector("main"); main.inert = true;
+  $("assignment-status").textContent = "配置を保存中…";
+  const completed = person.name + "さんを" + picked.size + "枠に配置しました。";
+  try {
+    if (preview) {
+      for (const run of plan.runs) owner.shifts.push({date:run.date,start:run.start,end:run.end,staff_id:person.id});
+      closeAssignment(); render(); message("見本 · " + completed);
+    } else {
+      const response = await fetch(api,{method:"POST",headers:{Authorization:"Bearer " + token(),"Content-Type":"application/json"},
+        body:JSON.stringify({action:"week_assign",store_id:owner.store,staff_id:person.id,slots:plan.parts})});
+      const result = await response.json();
+      if (!response.ok || !result.ok) throw Error(result.error || "保存結果を確認できませんでした。");
+      await load(completed);
+    }
+  } catch (error) {
+    $("assignment-status").textContent = error.message + " 選択を見直すか、最新の表を読み込んでください。";
+    $("assignment-reload").hidden = false;
+  } finally {placing = false; main.inert = false;}
+};
+$("assignment-reload").onclick = () => load();
+
 function drawCalendar(){
+  gapButtons.clear();
   const grid=$("calendar-grid"), totals=$("calendar-totals"), panel=$("calendar-panel");
   grid.replaceChildren();totals.replaceChildren();panel.replaceChildren();
   const dates=board.days.map(d=>d.work_date);
   const shifts=board.shifts.filter(s=>dates.includes(s.date)&&s.start&&s.end&&minutes(s.end)>minutes(s.start));
   const byStaff=new Map(board.staff.map(p=>[p.id,p]));
   const daily=board.days.map(day=>{
-    const gaps=lunchStatus(board,day.work_date).filter(b=>b.missing||b.trainerMissing).map(b=>({...b,role:b.trainerMissing?"指導担当":"スタッフ"}));
+    const gaps=lunchStatus(board,day.work_date).filter(b=>b.missing||b.trainerMissing).map(b=>({...b,role:b.trainerMissing?"指導担当":"スタッフ",period:"lunch"}));
     const off=!day.trading_enabled||day.mode==="closed";
     if(!off)for(const g of coverage(day,board.shifts,board.staff).gaps){
-      gaps.push({...g,role:g.roles[0].replace(/ \d+人$/,""),roles:g.roles});
+      gaps.push({...g,role:g.roles[0].replace(/ \d+人$/,""),roles:g.roles,period:"evening"});
     }
     return {day,off,gaps};
   });
@@ -338,7 +401,24 @@ function drawCalendar(){
         b.style.left=e.lane*100/ends.length+"%";b.style.width=100/ends.length+"%";
         const duration=e.start.slice(0,5)+"〜"+e.end.slice(0,5);
         b.title=date+" "+duration+" "+e.name;b.setAttribute("aria-label",b.title);
-        b.onclick=()=>{const body=node("div");if(e.gap){
+        const editable = e.gap && (e.period === "lunch" || date >= today);
+        const slot = editable && {date,start:e.start.slice(0,5),end:e.end.slice(0,5),period:e.period,roles:e.roles||[e.role]};
+        if (editable) gapButtons.set(openingKey(slot),b);
+        b.onclick=()=>{
+          if (editable && !document.body.classList.contains("sharing")) {
+            const key=openingKey(slot);
+            if (picked.has(key)) picked.delete(key); else picked.set(key,slot);
+            showAssignment();
+            panel.replaceChildren();
+            if (picked.has(key)) {
+              const details=node("details"); details.append(node("summary",dateLabel(date)+" "+duration+"の希望・候補を見る"));
+              for(const role of slot.roles)candidateList(details,date,slot.start,slot.end,role.replace(/ \d+人$/,""));
+              const dayLink=node("button","この日を開く");dayLink.onclick=()=>showDay(date);details.append(dayLink);
+              panel.append(details);
+            }
+            return;
+          }
+          const body=node("div");if(e.gap){
           for(const r of e.roles||[e.role])candidateList(body,date,e.start,e.end,r.replace(/ \d+人$/,""));
         }else body.append(node("strong",e.name));const daily=node("button","この日を開く");daily.onclick=()=>showDay(date);body.append(daily);open(date+"（"+weekday(date)+"） "+duration,body);};
         col.append(b);
@@ -354,6 +434,8 @@ function drawCalendar(){
     paint();grid.append(col);
   }
   $("calendar-title").textContent=(board.stores.find(s=>Number(s.id)===Number(board.store))?.name||"")+"　"+dates[0].slice(5).replace("-","/")+"〜"+dates[6].slice(5).replace("-","/")+(preview?"（見本）":"");
+  $("start-assignment").hidden = !gapButtons.size || !board.staff.length;
+  if (choosing) showAssignment();
   $("calendar-note").textContent=daily.every(d=>d.off)?"夜営業は休止中":"";
   for(const p of board.staff){
     const shiftsForPerson=shifts.filter(s=>s.staff_id===p.id);
@@ -375,6 +457,7 @@ function drawCalendar(){
 
 let activeDay=new URLSearchParams(location.search).get("day");
 function showDay(date){
+  if(date) closeAssignment();
   activeDay=date;
   const box=$("daily"), day=board.days.find(d=>d.work_date===date);
   document.body.classList.toggle("day-mode",Boolean(day));box.hidden=!day;box.replaceChildren();
@@ -460,6 +543,7 @@ function render() {
   if(preview) document.querySelectorAll("form button[type=submit]").forEach(button=>button.disabled=true);
 }
 async function load(feedback="") {
+  closeAssignment(); $("assignment-staff").replaceChildren(); $("assignment-reload").hidden=true;
   const id=++requestId, store=$("store").value || new URLSearchParams(location.search).get("store_id") || "",date=$("from").value;
   $("calendar").hidden=true;$("week").hidden=true;$("all-days").open=false;
   $("days").replaceChildren();$("policy").hidden=$("people").hidden=true;message("読み込み中…");
@@ -476,7 +560,7 @@ async function load(feedback="") {
     message(preview?"見本 · スタッフ名と勤務は架空です":feedback);
   }catch(error){if(id===requestId)message((feedback?feedback+" ":"")+error.message);}
 }
-$("share").onclick=()=>{const on=document.body.classList.toggle("sharing");$("share").textContent=on?"戻る":"共有用表示";window.scrollTo(0,0);};
+$("share").onclick=()=>{closeAssignment();$("calendar-panel").replaceChildren();const on=document.body.classList.toggle("sharing");$("share").textContent=on?"戻る":"共有用表示";window.scrollTo(0,0);};
 const initialDate=new URLSearchParams(location.search).get("from")||"";
 $("from").value=/^\d{4}-\d{2}-\d{2}$/.test(initialDate)?initialDate:add(today,-new Date(today+"T12:00:00Z").getUTCDay());
 $("from").onchange=$("store").onchange=()=>load();
