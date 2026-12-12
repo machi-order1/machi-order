@@ -10,7 +10,7 @@ const [cashier, cashierApi, paymentUndo, reset, login, opening, operationLog, op
   source('supabase/migrations/20260921_cashier_payment_undo.sql'),
   source('reset-password.html'),
   source('login.html'),
-  source('opening-check.html'),
+  source('opening-check.js'),
   source('operation-log.html'),
   source('supabase/functions/operations-api/index.ts'),
   source('today.html'),
@@ -62,10 +62,10 @@ expect('再設定は8文字以上かつ2回一致', reset.includes('password.len
 expect('再設定リンクを画面更新後も保持', reset.includes('machi_recovery_access_token'));
 expect('新パスワードはSupabase Authへ更新', reset.includes("'/auth/v1/user'") && reset.includes("method:'PUT'"));
 expect('再設定メールの戻り先を専用画面に指定', login.includes("'/reset-password.html'"));
-expect('営業前チェックで席QR14件を確認', opening.includes('active_table_count===14'));
-expect('営業前チェックで公開商品40件を確認', opening.includes('customer_visible_product_count===40'));
-expect('営業前チェックで厨房・会計APIを確認', opening.includes('k.ok&&c.ok'));
-expect('営業前チェックで注文受付ONを確認', opening.includes('注文受付スイッチ') && opening.includes('ordering_enabled!==false'));
+expect('営業前チェックで店舗ごとの店内用QRを確認', opening.includes('active_dining_qr_count') && menuAdminApi.includes(".in('seat_type', ['counter', 'table'])"));
+expect('営業前チェックで公開商品40件を確認', opening.includes('expectedProducts = 40') && opening.includes('products === expectedProducts'));
+expect('営業前チェックで厨房・会計APIを確認', opening.includes('Array.isArray(kitchen.data?.orders) && Array.isArray(cashier.data?.orders)'));
+expect('営業前チェックで注文受付ONを確認', opening.includes('注文受付スイッチ') && opening.includes("typeof data.ordering_enabled === 'boolean'"));
 expect('営業前チェック完了を担当者付きで記録', opening.includes('record_opening_check') && menuAdminApi.includes('opening_check_completed'));
 expect('操作履歴は店長権限だけ閲覧可能', operationLog.includes('operations-api') && operationsApi.includes('managerRoles'));
 expect('商品・受付・会計の重要操作を監査記録', menuAdminApi.includes('sale_status_changed') && menuAdminApi.includes('ordering_changed') && cashierApi.includes('payment_completed') && cashierApi.includes('payment_reverted'));
