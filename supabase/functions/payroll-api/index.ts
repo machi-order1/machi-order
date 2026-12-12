@@ -156,6 +156,7 @@ Deno.serve(async (req: Request) => {
         buildRows = (scope: number) => (staff || []).map((p: any) => {
           const term = termByStaff.get(p.id);
           const hourly = term?.employment_type === "part_time";
+          const excluded = term?.employment_type === "excluded";
           const shifts = all.filter((x: any) => x.staff_id === p.id).map((x: any) => {
             const wage = Number(x.hourly_wage_snapshot ?? term?.hourly_wage ?? 0);
             const actual = mins(x.clock_in, x.clock_out, x.break_minutes);
@@ -202,8 +203,8 @@ Deno.serve(async (req: Request) => {
             shifts: scoped,
             actual_minutes: minutes(scoped, "actual_minutes"),
             scheduled_minutes: minutes(scoped, "scheduled_minutes"),
-            actual_pay: !applicableTerms ? null : hourly ? minutes(scoped, "base_pay") : fixedShare("actual_minutes"),
-            scheduled_pay: !applicableTerms ? null : hourly
+            actual_pay: excluded || !applicableTerms ? null : hourly ? minutes(scoped, "base_pay") : fixedShare("actual_minutes"),
+            scheduled_pay: excluded || !applicableTerms ? null : hourly
               ? Math.round(scoped.reduce((n: number, x: any) => n + x.scheduled_minutes * x.effective_hourly_wage / 60, 0))
               : fixedShare("scheduled_minutes"),
           };
@@ -224,7 +225,7 @@ Deno.serve(async (req: Request) => {
         if (!latest.has(k)) latest.set(k,row);
       }
       const store_totals = stores.map((store: any) => {
-        const rows = buildRows(store.id).filter((p: any) => p && (p.shifts.length || (p.employment_type==="fixed_salary" && p.actual_pay!=null)));
+        const rows = buildRows(store.id).filter((p: any) => p && p.employment_type!=="excluded" && (p.shifts.length || (p.employment_type==="fixed_salary" && p.actual_pay!=null)));
         const issued = [...latest.values()].filter(s=>s.store_id===store.id);
         return {id:store.id,name:store.name,people:rows.length,minutes:rows.reduce((n:number,p:any)=>n+p.actual_minutes,0),
           estimate:rows.length && rows.every((p:any)=>p.actual_pay!=null) ? rows.reduce((n:number,p:any)=>n+p.actual_pay,0) : null,
