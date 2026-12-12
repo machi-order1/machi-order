@@ -213,6 +213,7 @@
       <div>長浜店・白木原店／給与・所属を一元管理</div>
     </header>
     <main class="wrap">
+      <aside id="demoInfo" class="card" hidden>見本の名簿です。色や特性を試せます。変更は再読み込みでリセットされます。 <a href="/login.html?next=/staff-management.html">管理者ログイン</a></aside>
       <section class="toolbar">
         <a
           class="btn primary add"
@@ -329,9 +330,19 @@
             "";
         let data = { stores: [], staff: [] },
           filter = "all";
-        if (!token()) {
-          location.replace("/login.html?next=/staff-management.html");
-          return;
+        let demo=new URLSearchParams(location.search).get("preview")==="1" || !token();
+        function startDemo(){
+          demo=true;
+          $("#demoInfo").hidden=false;
+          for(const id of ["email","nationality","kioskPin"]) $("#"+id).closest(".field").hidden=true;
+          data={stores:[{id:1,name:"長浜店"},{id:2,name:"白木原店"}],staff:
+            ["山本 陽子","森 はるか","中村 翔太","田中 葵"].map((display_name,i)=>({
+              id:i+1,display_name,active:true,employment_type:"part_time",hourly_wage:1150,
+              note:["昼ピークの調理・新人指導","閉店作業を研修中","昼の応援可","新人指導可"][i],
+              staff_store_assignments:[{store_id:i%2+1,role:"staff",active:true}]
+            }))
+          };
+          $("#msg").textContent="";render();
         }
         const esc = (s) =>
             String(s ?? "").replace(
@@ -347,6 +358,7 @@
             ),
           yen = (n) => "¥" + Number(n || 0).toLocaleString();
         async function call(method = "GET", body) {
+          if(demo) throw Error("見本表示中です");
           const r = await fetch(API, {
               method,
               headers: {
@@ -356,9 +368,8 @@
               body: body ? JSON.stringify(body) : undefined,
             }),
             j = await r.json().catch(() => ({}));
-          if (r.status === 401) {
-            location.replace("/login.html?next=/staff-management.html");
-            return;
+          if (r.status === 401 && method==="GET") {
+            startDemo();return data;
           }
           if (!r.ok) throw Error(j.error || "処理できません");
           return j;
@@ -444,7 +455,7 @@
         let selectedColor;
         function pickColors(person) {
           const peers=data.staff.filter(p=>p.active && p.id!==person?.id);
-          const previous=person && localStorage.getItem("shift-color-live-"+person.id);
+          const previous=!demo && person && localStorage.getItem("shift-color-live-"+person.id);
           selectedColor=person?rosterColor({...person,shift_color:person.shift_color||previous}):(staffColors.find(([,c])=>!peers.some(p=>rosterColor(p)===c))||staffColors[0])[1];
           const draw=()=>{
             $("#staffPalette").replaceChildren();
@@ -479,8 +490,8 @@
           $("#pinStatus").textContent = x?.kiosk_pin_set
             ? "設定済み。変更するときだけ新しい番号を入力"
             : "未設定。店舗端末で打刻するには設定が必要";
-          $("#resendAccess").hidden = !x?.active || !x?.auth_user_id;
-          $("#deactivate").hidden = !x;
+          $("#resendAccess").hidden = demo || !x?.active || !x?.auth_user_id;
+          $("#deactivate").hidden = demo || !x;
           $("#deactivate").textContent = x?.active
             ? "退職・名簿から外す"
             : "復職させる";
@@ -520,6 +531,16 @@
             id = Number($("#staffId").value || 0);
           try {
             $("#save").disabled = true;
+            if(demo){
+              const name=$("#name").value.trim();
+              if(!name||!assignments.length){$("#formMsg").textContent="名前と勤務店舗を入力してください";return;}
+              const person=data.staff.find(p=>p.id===id)||{id:Math.max(0,...data.staff.map(p=>p.id))+1,active:true};
+              Object.assign(person,{display_name:name,shift_color:selectedColor,note:$("#note").value,employment_type:$("#type").value,
+                hourly_wage:Number($("#wage").value),monthly_salary:Number($("#salary").value),
+                staff_store_assignments:assignments.map(a=>({...a,active:true}))});
+              if(!id)data.staff.push(person);
+              $("#modal").classList.remove("open");render();$("#msg").textContent="見本に反映しました";return;
+            }
             const email = $("#email").value.trim().toLowerCase();
             if ((!id || !data.staff.find((x) => x.id === id)?.auth_user_id) && !email) {
               $("#formMsg").textContent = "スタッフ用メールアドレスを入力してください";
@@ -596,7 +617,7 @@
         $("#deactivate").onclick = deactivate;
         $("#resendAccess").onclick = resendAccess;
         $("#type").onchange = togglePay;
-        load();
+        if(demo)startDemo();else load();
       })();
     </script>
   </body>
