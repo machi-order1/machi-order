@@ -148,6 +148,7 @@ async function saveCount() {
   const cups = $('sales-cups').value;
   if (qty === '' || !Number.isFinite(Number(qty)) || Number(qty)<0) return alert('実在庫を0以上で入力してください');
   if (!$('learning-fields').hidden && cups !== '' && (!Number.isSafeInteger(Number(cups)) || Number(cups)<0)) return alert('販売杯数は0以上の整数で入力してください');
+  if (!confirm(selected.name + ' の実在庫を ' + num(qty) + selected.unit + ' で記録しますか？')) return;
   busy = $('save-count').disabled = true;
   try {
     await api('POST', { action:'count', inventory_item_id:selected.id, request_id:reviewRequest, quantity:Number(qty), session:$('session').value,
