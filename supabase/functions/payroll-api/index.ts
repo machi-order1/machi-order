@@ -260,6 +260,17 @@ Deno.serve(async (req: Request) => {
     }
     if (req.method !== "POST") return O({ error: "未対応の操作です" }, 405);
     const b = await req.json();
+    if (b.action === "week_shift_save") {
+      const store = Number(b.store_id);
+      if (!storeIds.includes(store)) return O({error:"店舗権限がありません"},403);
+      const {data,error} = await sb.rpc("save_weekly_shift", {
+        p_actor:user.id, p_store:store, p_staff:b.staff_id, p_day:b.shift_date,
+        p_start:b.scheduled_start, p_end:b.scheduled_end,
+        p_shift:b.shift_id ?? null, p_expected:b.expected_updated_at ?? null,
+      });
+      if (error) return O({error:error.message},409);
+      return O({ok:true,id:data});
+    }
     if (b.action === "week_assign") {
       const store = Number(b.store_id);
       if (!storeIds.includes(store)) return O({error:"店舗権限がありません"},403);

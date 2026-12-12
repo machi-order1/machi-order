@@ -15,6 +15,7 @@ assert.equal(assignmentPlan({availability:[],shifts:[{...slot,staff_id:9}]},[slo
 function fixture() {
   localStorage.machi_access_token="local-only-fixture";
   const rows=[], store=1;
+  let nextId=1;
   const days=Array.from({length:7},(_,i)=>({work_date:"2031-04-"+String(7+i).padStart(2,"0"),
     starts:"17:30",ends:"22:00",mode:"closed",trading_enabled:false}));
   const requirements=days.flatMap((day,i)=>[["10:30","14:00"],["12:00","15:00"]].map(([start_time,end_time])=>
@@ -23,16 +24,26 @@ function fixture() {
   window.fetch=async (url,options={})=>{
     if (!String(url).includes("payroll-api")) throw Error("unexpected endpoint");
     if (options.method!=="POST") return Response.json({store,stores:[{id:store,name:"テスト店舗"}],days,requirements,
-      staff:[{id:9,name:"テスト店長",skill:"trainer",user:"nine"},{id:10,name:"テスト補助",skill:"support",user:"ten"}],
+      staff:[{id:9,name:"テスト店長",skill:"trainer",user:"nine"},{id:10,name:"テスト補助",skill:"support",user:"ten"},{id:11,name:"応援",skill:"support",user:"extra"}],
       shifts:rows,availability:[{work_date:days[5].work_date,user_id:"nine",preference:"unavailable"}],overrides:[]});
     const b=JSON.parse(options.body);
     window.writes.push(b);
     if (window.simulateConflict) return Response.json({error:"競合テスト"}, {status:409});
+    if (b.action==="week_shift_save") {
+      if (b.shift_id==null) rows.push({id:nextId++,updated_at:"v1",editable:true,date:b.shift_date,
+        staff_id:b.staff_id,start:b.scheduled_start,end:b.scheduled_end});
+      else {
+        const row=rows.find(r=>r.id===b.shift_id);
+        if (row?.updated_at!==b.expected_updated_at) return Response.json({error:"勤務が更新されました"}, {status:409});
+        Object.assign(row,{start:b.scheduled_start,end:b.scheduled_end,updated_at:"v2"});
+      }
+      return Response.json({ok:true});
+    }
     const runs=[];
     for (const s of b.slots) {
       const last=runs.at(-1);
       if (last?.date===s.date && last.end===s.start) last.end=s.end;
-      else runs.push({date:s.date,start:s.start,end:s.end,staff_id:b.staff_id});
+      else runs.push({id:nextId++,updated_at:"v1",editable:true,date:s.date,start:s.start,end:s.end,staff_id:b.staff_id});
     }
     rows.push(...runs);
     return Response.json({ok:true});
@@ -67,7 +78,30 @@ async function exercise() {
   choose(10);check(!el("assignment-save").disabled,"select staff after tapping gap");
   el("assignment-close").click();
   check(el("assignment").hidden && !document.querySelector('.cal-gap[aria-pressed="true"]'),"cancelling resets picks");
+  const eventFor=(date,name)=>[...document.querySelectorAll(".cal-event")].find(b=>b.title.startsWith(date)&&b.textContent===name);
+  const input=(id,value)=>{el(id).value=value;el(id).dispatchEvent(new Event("input",{bubbles:true}));};
+  const addFor=date=>document.querySelector('.cal-add[aria-label="'+date+'のシフトを追加"]');
+  const openShift=()=>eventFor(sat,"テスト店長").click();
+  openShift();
+  check(el("shift-editor").open && el("shift-start").value==="12:00" && el("shift-end").value==="14:00","tap existing bar");
+  const adjust=(time,mins)=>document.querySelector('[data-time="shift-'+time+'"][data-minutes="'+mins+'"]').click();
+  adjust("start",-30);adjust("end",30);adjust("end",30);
+  check(el("shift-start").value==="11:30" && el("shift-end").value==="15:00","30-minute controls");
+  el("shift-close").click();check(!el("shift-editor").open && writes.length===2,"cancel without writes");
+  openShift();input("shift-start","11:30");input("shift-end","15:00");
+  window.simulateConflict=true;el("shift-submit").click();await ready(()=>!el("shift-reload").hidden);
+  check(el("shift-editor").open && el("shift-start").value==="11:30","keep input after conflict");
+  window.simulateConflict=false;el("shift-submit").click();
+  await ready(()=>eventFor(sat,"テスト店長")?.title.includes("11:30〜15:00") && !el("calendar").hidden);
+  check(writes.at(-1).expected_updated_at==="v1" && writes.at(-1).shift_id!=null && document.querySelectorAll(".cal-event").length===2,"update the same record");
+  check(eventFor(thurs,"テスト店長").title.includes("10:30〜15:00"),"other shift unchanged");
+  addFor(thurs).click();input("shift-person","9");check(el("shift-submit").disabled,"block own overlap");
+  input("shift-person","10");el("shift-submit").click();await ready(()=>!gap(thurs,"12:00") && !el("calendar").hidden);
+  addFor(thurs).click();input("shift-person","11");input("shift-start","11:30");input("shift-end","15:00");
+  el("shift-submit").click();await ready(()=>eventFor(thurs,"応援")?.title.includes("11:30〜15:00"));
+  check(writes.at(-1).shift_id===null && writes.at(-1).staff_id===11,"add where all required slots already filled");
   el("share").click();check(getComputedStyle(el("start-assignment")).display==="none","share view is read-only");
+  eventFor(sat,"テスト店長").click();check(!el("shift-editor").open && getComputedStyle(addFor(sat)).display==="none","shared grid cannot edit or add");
 }
 
 const root=new URL("../",import.meta.url), read=name=>readFile(new URL(name,root),"utf8");

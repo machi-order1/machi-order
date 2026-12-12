@@ -376,7 +376,7 @@ function drawCalendar(){
   grid.append(node("span"));
   for(const date of dates){
     const b=node("button",weekday(date)+" "+Number(date.slice(-2)),"cal-date");
-    b.setAttribute("aria-label",date+"の日別シフト");b.onclick=()=>showDay(date);grid.append(b);
+    b.setAttribute("aria-label",date+"の日別シフト");b.onclick=()=>{if(!document.body.classList.contains("sharing"))showDay(date);};grid.append(b);
   }
   const axis=node("div",null,"cal-axis");
   for(let m=first;m<=last;m+=60){const t=node("span",String(m/60));t.style.top=(m-first)*100/length+"%";axis.append(t);}
@@ -387,7 +387,13 @@ function drawCalendar(){
   }
   for(const {day,off,gaps} of daily){
     const col=node("div",null,"cal-col"), date=day.work_date;
-    const events=shifts.filter(s=>s.date===date).map(s=>({...s,name:byStaff.get(s.staff_id)?.name||"名簿未登録"}));
+    col.onclick=event=>{
+      if(event.target!==col || choosing || !board.staff.length || document.body.classList.contains("sharing"))return;
+      const rect=col.getBoundingClientRect();
+      const at=Math.max(0,Math.min(1410,30*Math.floor((first+(event.clientY-rect.top)*length/rect.height)/30)));
+      openShiftEditor(date,null,at);
+    };
+    const events=shifts.filter(s=>s.date===date).map(s=>({...s,original:s,name:byStaff.get(s.staff_id)?.name||"名簿未登録"}));
     events.push(...gaps.map(g=>({...g,gap:true,name:"＋"+(g.role==="スタッフ"?"募集":g.role)})));
     events.sort((a,b)=>minutes(a.start)-minutes(b.start)||minutes(b.end)-minutes(a.end));
     let group=[],ends=[];
@@ -405,7 +411,12 @@ function drawCalendar(){
         const slot = editable && {date,start:e.start.slice(0,5),end:e.end.slice(0,5),period:e.period,roles:e.roles||[e.role]};
         if (editable) gapButtons.set(openingKey(slot),b);
         b.onclick=()=>{
-          if (editable && !document.body.classList.contains("sharing")) {
+          if (document.body.classList.contains("sharing")) return;
+          if (!e.gap && byStaff.has(e.staff_id)) {
+            openShiftEditor(date,e.original);
+            return;
+          }
+          if (editable) {
             const key=openingKey(slot);
             if (picked.has(key)) picked.delete(key); else picked.set(key,slot);
             showAssignment();
@@ -432,6 +443,14 @@ function drawCalendar(){
       ends[e.lane]=minutes(e.end);group.push(e);
     }
     paint();grid.append(col);
+  }
+  grid.append(node("span",null,"cal-add"));
+  for (const date of dates) {
+    const addButton=node("button","＋追加","cal-add");
+    addButton.type="button"; addButton.disabled=!board.staff.length;
+    addButton.setAttribute("aria-label",date+"のシフトを追加");
+    addButton.onclick=()=>openShiftEditor(date);
+    grid.append(addButton);
   }
   $("calendar-title").textContent=(board.stores.find(s=>Number(s.id)===Number(board.store))?.name||"")+"　"+dates[0].slice(5).replace("-","/")+"〜"+dates[6].slice(5).replace("-","/")+(preview?"（見本）":"");
   $("start-assignment").hidden = !gapButtons.size || !board.staff.length;
@@ -464,18 +483,18 @@ function showDay(date){
   if(!day)return;
   const back=node("button","‹ 週間表に戻る");back.onclick=()=>showDay(null);
   box.append(back,node("h2",date+"（"+weekday(date)+"）の日別シフト"));
-  const roster=node("div"), editor=node("div");
-  box.append(roster,editor);roster.append(node("h3","勤務予定"));
+  const roster=node("div");
+  box.append(roster);roster.append(node("h3","勤務予定"));
   const scheduled=board.shifts.filter(s=>s.date===date&&s.start&&s.end).sort((a,b)=>a.start.localeCompare(b.start));
   for(const shift of scheduled){
     const person=board.staff.find(p=>p.id===shift.staff_id),line=node("div",null,"day-line"),dot=node("i");
     dot.style.backgroundColor=staffColor(shift.staff_id);
     line.append(dot,node("b",person?.name||"名簿未登録"),node("span",shift.start.slice(0,5)+"〜"+shift.end.slice(0,5)));
-    if(person&&date>=today){const edit=node("button","時間変更");edit.onclick=()=>editDay(shift);line.append(edit);}
+    if(person && (preview || shift.editable)){const edit=node("button","時間変更");edit.onclick=()=>openShiftEditor(date,shift);line.append(edit);}
     roster.append(line);
   }
   if(!scheduled.length)roster.append(node("p","まだ配置されていません"));
-  if(date>=today&&board.staff.length){const plus=node("button","＋ スタッフを追加");plus.onclick=()=>editDay(null);roster.append(plus);}
+  if(board.staff.length){const plus=node("button","＋ スタッフを追加");plus.onclick=()=>openShiftEditor(date);roster.append(plus);}
   box.append(node("h3","昼の時間帯別人数"));
   for(const block of lunchStatus(board,date)){
     const line=node("div",null,"day-line");
@@ -488,41 +507,103 @@ function showDay(date){
   }
   if(!day.trading_enabled||day.mode==="closed")box.append(node("p","夜営業は休止中"));
   else for(const gap of coverage(day,board.shifts,board.staff).gaps)box.append(node("p","夜 "+gap.start+"〜"+gap.end+"　"+gap.roles.join("・")+" が不足","day-status"));
-  function editDay(original){
-    const owner=board, f=form(original?"勤務時間を変更":"スタッフを追加");
-    const person=select(Object.fromEntries(board.staff.map(p=>[p.id,p.name])),original?.staff_id||board.staff[0].id);
-    person.disabled=Boolean(original);
-    const start=time(original?.start||"12:00"),end=time(original?.end||"14:00"),status=node("p"), submit=button(preview?"見本に反映":"勤務予定を保存");
-    f.line.append(label("スタッフ",person),label("開始",start),label("終了",end),submit,status);editor.replaceChildren(f.el);start.focus();
-    f.el.onsubmit=async event=>{
-      event.preventDefault();if(submit.disabled)return;
-      const id=Number(person.value), from=start.value,to=end.value;
-      if(from>=to){status.textContent="終了は開始より後にしてください";return;}
-      if(owner.shifts.some(s=>s!==original&&s.date===date&&s.staff_id===id&&s.start&&s.end&&s.start.slice(0,5)<to&&s.end.slice(0,5)>from)){status.textContent="このスタッフには重なる勤務があります";return;}
-      submit.disabled=true;
-      try{
-        if(preview){
-          const target=original||{date,staff_id:id};target.start=from;target.end=to;if(!original)owner.shifts.push(target);
-          render();message("見本に反映しました。この画面で確認できます。");return;
-        }
-        const headers={Authorization:"Bearer "+token(),"Content-Type":"application/json"};
-        const body={action:original?"shift_update":"shift_create",staff_id:id,store_id:owner.store,shift_date:date,scheduled_start:from,scheduled_end:to};
-        if(original){
-          const r=await fetch(api+"?"+new URLSearchParams({month:date.slice(0,7),store_id:owner.store}),{headers,cache:"no-store"});
-          if(!r.ok)throw Error("勤務予定を確認できませんでした");
-          const data=await r.json(), matches=data.staff.find(p=>p.id===id)?.shifts.filter(s=>s.shift_date===date&&s.status==="scheduled"&&s.scheduled_start?.slice(0,5)===original.start.slice(0,5)&&s.scheduled_end?.slice(0,5)===original.end.slice(0,5));
-          if(matches?.length!==1)throw Error("勤務が変更済みか打刻済みです。再読み込みしてください");
-          body.shift_id=matches[0].id;body.expected_updated_at=matches[0].updated_at;
-        }
-        if(owner!==board||activeDay!==date||!f.el.isConnected)return;
-        const r=await fetch(api,{method:"POST",headers,body:JSON.stringify(body)}), result=await r.json();
-        if(!r.ok)throw Error(result.error||"保存できませんでした");
-        await load("勤務予定を保存しました");
-      }catch(error){status.textContent=error.message;}
-      finally{submit.disabled=false;}
-    };
-  }
 }
+
+let shiftEditor = null, writingShift = false;
+function clockText(value) {
+  return String(Math.floor(value/60)).padStart(2,"0")+":"+String(value%60).padStart(2,"0");
+}
+function openShiftEditor(date, original = null, startMinute = 720) {
+  if (writingShift || document.body.classList.contains("sharing")) return;
+  shiftEditor = {board,date,original};
+  const dialog=$("shift-editor"), selector=$("shift-person");
+  selector.replaceChildren(new Option("スタッフを選ぶ",""),...board.staff.map(p=>new Option(p.name,p.id)));
+  selector.value=original ? String(original.staff_id) : "";
+  selector.disabled=Boolean(original);
+  $("shift-person-label").hidden=Boolean(original);
+  $("shift-editor-title").textContent=original ? "勤務時間を変更" : "シフトを追加";
+  const name=original && selector.selectedOptions[0]?.textContent;
+  $("shift-context").textContent=dateLabel(date) + (original ? "　"+name+"　"+original.start.slice(0,5)+"〜"+original.end.slice(0,5) : "");
+  $("shift-start").value=original ? original.start.slice(0,5) : clockText(startMinute);
+  $("shift-end").value=original ? original.end.slice(0,5) : clockText(Math.min(1439,startMinute+120));
+  $("shift-fields").disabled=false;
+  $("shift-reload").hidden=true;
+  updateShiftForm();
+  dialog.showModal();
+}
+function shiftFormState() {
+  const {board:owner,date,original}=shiftEditor;
+  const person=owner.staff.find(p=>String(p.id)===$("shift-person").value);
+  const start=$("shift-start").value, end=$("shift-end").value;
+  let error="", warning="";
+  if (original && !preview && !original.editable) error="この勤務は打刻済みのため、予定時間は変更できません。";
+  else if (original && !preview && (!original.id || !original.updated_at)) error="最新の表を読み込んでください。";
+  else if (!start || !end || start>=end) error="終了は開始より後の時刻を選んでください。";
+  else if (person && owner.shifts.some(s=>s!==original && s.staff_id===person.id && s.date===date &&
+    s.start && s.end && s.start.slice(0,5)<end && s.end.slice(0,5)>start)) error="このスタッフには重なる勤務があります。";
+  const reply=person?.user && owner.availability.find(a=>a.user_id===person.user && a.work_date===date);
+  if(reply?.preference==="unavailable") warning="この日は休み希望です。";
+  else if(reply && ((reply.available_from && reply.available_from.slice(0,5)>start) ||
+    (reply.available_to && reply.available_to.slice(0,5)<end))) warning="提出した希望時間の範囲外です。";
+  const changed=!original || start!==original.start.slice(0,5) || end!==original.end.slice(0,5);
+  return {person,start,end,error,warning,changed};
+}
+function updateShiftForm() {
+  if(!shiftEditor) return;
+  const {original}=shiftEditor;
+  const {person,error,warning,changed}=shiftFormState();
+  $("shift-feedback").textContent=error || warning;
+  $("shift-submit").disabled=writingShift || !person || !changed || Boolean(error);
+  $("shift-submit").textContent=(warning ? "口頭確認済みとして" : "") + (preview ? "見本に反映" : original ? "変更を保存" : "シフトを追加");
+  $("shift-fields").disabled=writingShift || Boolean(original && !preview && !original.editable);
+}
+$("shift-form").oninput=updateShiftForm;
+$("shift-form").onchange=updateShiftForm;
+for(const step of $("shift-form").querySelectorAll("[data-minutes]")) {
+  step.onclick=()=>{
+    const input=$(step.dataset.time);
+    if(!input.value) return;
+    const value=Math.max(0,Math.min(1439,minutes(input.value)+Number(step.dataset.minutes)));
+    input.value=clockText(value);
+    updateShiftForm();
+  };
+}
+$("shift-close").onclick=()=>$("shift-editor").close();
+$("shift-reload").onclick=()=>{$("shift-editor").close();load();};
+$("shift-editor").oncancel=e=>{if(writingShift)e.preventDefault();};
+$("shift-form").onsubmit=async event=>{
+  event.preventDefault();
+  if(writingShift || !shiftEditor || !$("shift-editor").open || board!==shiftEditor.board) return;
+  const {person,start,end,error,changed}=shiftFormState();
+  if(!person || error || !changed) return updateShiftForm();
+  const {date,original}=shiftEditor;
+  writingShift=true;
+  $("shift-submit").disabled=$("shift-fields").disabled=$("shift-close").disabled=$("shift-reload").disabled=true;
+  $("shift-feedback").textContent="保存中…";
+  const completed=dateLabel(date)+"　"+person.name+"　"+start+"〜"+end+" "+(original?"に変更しました。":"を追加しました。");
+  try {
+    if (preview) {
+      if(original) Object.assign(original,{start,end});
+      else board.shifts.push({date,staff_id:person.id,start,end});
+      $("shift-editor").close(); closeAssignment(); render(); message("見本 · "+completed);
+    } else {
+      const result=await fetch(api,{method:"POST",headers:{Authorization:"Bearer "+token(),"Content-Type":"application/json"},
+        body:JSON.stringify({action:"week_shift_save",store_id:board.store,staff_id:person.id,shift_date:date,
+          scheduled_start:start,scheduled_end:end,shift_id:original?.id ?? null,expected_updated_at:original?.updated_at ?? null})});
+      const data=await result.json();
+      if(!result.ok || !data.ok) throw Error(data.error || "保存結果を確認できませんでした。");
+      $("shift-editor").close(); await load(completed);
+    }
+  } catch(error) {
+    $("shift-feedback").textContent=error.message;
+    $("shift-reload").hidden=false;
+    $("shift-submit").disabled=false;
+  } finally {
+    writingShift=false;
+    $("shift-close").disabled=$("shift-reload").disabled=$("shift-fields").disabled=false;
+  }
+};
+
 function render() {
   drawCalendar();$("calendar").hidden=false;showDay(activeDay);
   drawWeek();
