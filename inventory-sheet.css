@@ -74,3 +74,8 @@ dialog::backdrop { background:#0006 } dialog .tool-actions button { min-height:4
 #count-inputs { margin:0; padding:0; border:0; min-width:0 }
 .just-saved { background:#e7f3e8 }
 .report-actions [aria-pressed=true] { color:#fff; background:var(--green) }
+#count-status:not(:empty), #count-error:not(:empty) { padding:5px 0; font-size:13px }
+#count-status { color:var(--green) }
+.count-failure, #count-error { color:#962c22 }
+.count-failure { display:flex; align-items:center; justify-content:space-between; gap:8px }
+.count-failure button { flex:none }

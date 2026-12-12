@@ -111,7 +111,7 @@ expect('利益・人件費画面は店舗別に固定', dailyProfit.includes('ST
 expect('利益精度の登録状況を画面内で更新', dailyProfit.includes('data.data_quality') && dailyProfit.includes('uncosted_products'));
 expect('在庫画面は未棚卸と発注候補を区別', inventory.includes('data-filter="unknown"') && inventory.includes('data-filter="reorder"'));
 const inventoryReview = await source('inventory-review.js');
-expect('棚卸入力は確認してから保存', inventory.includes('/inventory-review.js') && inventory.includes('id="save-count"') && inventory.includes('実数を保存') && inventory.includes("$('save-count').onclick=saveCount") && inventoryReview.includes("action:'count'"));
+expect('棚卸の実数は次の操作で自動保存', inventory.includes('/inventory-review.js') && !inventory.includes('id="save-count"') && inventoryReview.includes('function finishCount()') && inventoryReview.includes("action:'count'") && inventoryReview.includes('request_id'));
 expect('棚卸日時と数量をAPI側で検証', inventoryApi.includes('棚卸日時が正しくありません') && inventoryApi.includes('quantity < 0'));
 expect('棚卸を監査記録', inventoryApi.includes("action: 'inventory_count_recorded'"));
 expect('締め・在庫をオフラインキャッシュ対象に追加', worker.includes("'/closing.html'") && worker.includes("'/inventory.html'"));
