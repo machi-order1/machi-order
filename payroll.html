@@ -574,7 +574,7 @@
             ? "出退勤あり " + complete.length + "件 ／ 勤務記録 " + shifts.length + "件"
             : "この月・条件の勤務記録はありません。";
           const hasPay = people.some(p => p.actual_pay != null && (p.shifts.length || p.employment_type === "fixed_salary"));
-          const incompletePay = people.some(p => p.actual_pay == null && p.shifts.length);
+          const incompletePay = people.some(p => p.employment_type !== "excluded" && p.actual_pay == null && p.shifts.length);
           if (incompletePay) $("#coverage").textContent += "　給与条件の記録がない勤務があります。";
           const today = new Date(Date.now() + 9 * 3600000)
             .toISOString()
@@ -614,7 +614,7 @@
           $("#scheduledHours").textContent = shifts.length ? hours(sum("scheduled_minutes")) : "—";
           $("#list").innerHTML = people.map(p => {
             const hasAmount = p.actual_pay != null && (p.shifts.length || p.employment_type === "fixed_salary");
-            const terms = p.employment_type === "fixed_salary" ? "固定給" :
+            const terms = p.employment_type === "excluded" ? "給与計算の対象外" : p.employment_type === "fixed_salary" ? "固定給" :
               p.hourly_wage != null ? "月の登録時給 " + yen(p.hourly_wage) : "給与条件の記録なし";
             const details = p.shifts.map(x => {
               const storeName = data.stores.find(s => s.id === x.store_id)?.name || "";
@@ -793,6 +793,10 @@
             const v = attendanceValues();
             const minutes = Math.round((Date.parse(v.clock_out) - Date.parse(v.clock_in)) / 60000) - v.break_minutes;
             const { shift, person } = editingAttendance;
+            if (person.employment_type === "excluded") {
+              $("#payPreview").textContent = "実働 " + hours(minutes) + "（給与計算の対象外）";
+              return;
+            }
             if (!person.employment_type) {
               $("#payPreview").textContent = "実働 " + hours(minutes) + "（対象月の給与条件の記録なし）";
               return;

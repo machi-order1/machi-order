@@ -211,6 +211,12 @@
     #staffPalette button.owned{font-size:11px;font-weight:650;line-height:1.2;padding:2px;overflow-wrap:anywhere;opacity:1}#staffPalette .used::after{content:"";position:absolute;right:5px;top:5px;width:5px;height:5px;border-radius:50%;background:var(--ink)}
     #colorName{display:block;margin:12px 0 3px}#colorName::before{content:"";display:inline-block;background:var(--swatch);width:1em;height:1em;border-radius:50%;vertical-align:-2px;margin-right:.5em}
     #previewLabel{margin:12px 0 5px;font-size:13px}#colorPreview{padding:10px 14px;border-radius:8px;overflow-wrap:anywhere}#colorPreview b{margin-right:.6em}
+      #setup[hidden], #modal [hidden]{display:none!important}
+      #setupList .delivery{border-top:1px solid #e4ded7;padding:12px 0;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+      #setupList .btn{min-height:46px}
+      #setupMessage:not(:empty){margin:12px 0;background:white;padding:14px;border-radius:14px;border-left:4px solid #196842;line-height:1.6}
+      #setupMessage.problem{border-color:#b42318;color:#a41e17}
+      .staff .locked{align-self:center;font-size:12px;color:#655b53}
     </style>
   </head>
   <body>
@@ -249,6 +255,12 @@
         ><button class="btn red add" id="add">＋ 新しいスタッフを追加</button>
         <div class="filters" id="filters"></div>
       </section>
+      <section id="setup" class="card" hidden aria-label="初回ログイン招待">
+        <b>初回ログイン招待</b>
+        <p class="muted">承認済みの宛先にだけ、パスワード設定用のメールを送ります。</p>
+        <div id="setupList"></div>
+      </section>
+      <div id="setupMessage" role="status" aria-live="polite"></div>
       <section class="summary">
         <div class="stat"><small>在籍</small><b id="active">—</b></div>
         <div class="stat"><small>アルバイト</small><b id="part">—</b></div>
@@ -274,8 +286,10 @@
           ><select id="type">
             <option value="part_time">アルバイト（時給）</option>
             <option value="fixed_salary">固定給（月給）</option>
+            <option value="excluded">給与計算の対象外（オーナー）</option>
           </select>
         </div>
+        <p class="muted" id="noPay" hidden>今月からシフトと勤務時間だけを記録します。店舗の給与集計と明細発行の対象から外れます。</p>
         <div class="field" id="wageBox">
           <label>時給</label
           ><input id="wage" type="number" min="0" placeholder="時給を入力" />
@@ -382,7 +396,53 @@
           if (!r.ok) throw Error(j.error || "処理できません");
           return j;
         }
+        let delivering = false;
+        function renderSetup() {
+          const rows = demo ? [] : data.staff.filter(x => x.setup_ready);
+          $("#setup").hidden = !rows.length;
+          $("#setupList").replaceChildren();
+          for (const person of rows) {
+            const row = document.createElement("div");
+            row.className = "delivery";
+            const scope = person.staff_store_assignments.filter(a=>a.active).map(a=>
+              data.stores.find(s=>s.id===a.store_id).name+"・"+(a.role==="owner"?"オーナー":"店長")
+            ).join(" ／ ");
+            const label = document.createElement("div");
+            const name = document.createElement("b");
+            name.textContent = person.display_name;
+            const detail = document.createElement("div");
+            detail.className = "muted";
+            detail.textContent = scope;
+            label.append(name,detail);
+            const send = document.createElement("button");
+            send.type = "button";
+            send.className = "btn primary";
+            send.textContent = "招待メールを送る";
+            send.setAttribute("aria-label",person.display_name+"さんに招待メールを送る");
+            send.onclick = async () => {
+              if (delivering || !confirm(person.display_name+"さんに初回招待を送りますか？\n"+scope+"\n事前に承認した宛先だけに送信します。")) return;
+              delivering = true;
+              $("#setupList").querySelectorAll("button").forEach(b=>b.disabled=true);
+              const message = $("#setupMessage");
+              message.className = "";
+              message.textContent = "送信しています…";
+              try {
+                await call("POST",{action:"deliver_setup",staff_id:person.id});
+                message.textContent = person.display_name+"さんの招待メールを送信しました。本人がメールを開き、パスワードを設定してください。";
+              } catch(error) {
+                message.className = "problem";
+                message.textContent = person.display_name+"さん　"+error.message;
+              } finally {
+                await load();
+                delivering = false;
+              }
+            };
+            row.append(label,send);
+            $("#setupList").append(row);
+          }
+        }
         function render() {
+          renderSetup();
           const active = data.staff.filter((x) => x.active);
           $("#active").textContent = active.length + "名";
           $("#part").textContent =
@@ -434,11 +494,11 @@
                       return `<span class="chip">${esc(s?.name || "店舗")}${role}</span>`;
                     })
                     .join(""),
-                  pay =
+                  pay = x.employment_type === "excluded" ? "給与計算の対象外" :
                     x.employment_type === "fixed_salary"
                       ? `固定給 ${yen(x.monthly_salary)}／月`
                       : `時給 ${yen(x.hourly_wage)}`;
-                return `<article class="card staff ${x.active ? "" : "inactive"}"><div><div class="name"><i style="color:${rosterColor(x)}">●</i> ${esc(x.display_name)}</div><div class="chips">${stores || '<span class="chip">所属なし</span>'}${x.nationality ? `<span class="chip">${esc(x.nationality)}</span>` : ""}</div><div class="pay">${pay}</div><div class="muted">${x.auth_user_id ? "ログイン連携済み" : "ログイン未連携"}・店舗打刻${x.kiosk_pin_set ? "設定済み" : "未設定"}${x.active ? "" : "・退職済み"}</div></div><button class="btn edit" data-id="${x.id}">${x.active ? "編集" : "確認"}</button></article>`;
+                return `<article class="card staff ${x.active ? "" : "inactive"}"><div><div class="name"><i style="color:${rosterColor(x)}">●</i> ${esc(x.display_name)}</div><div class="chips">${stores || '<span class="chip">所属なし</span>'}${x.nationality ? `<span class="chip">${esc(x.nationality)}</span>` : ""}</div><div class="pay">${pay}</div><div class="muted">${x.auth_user_id ? "ログイン連携済み" : "ログイン未連携"}・店舗打刻${x.kiosk_pin_set ? "設定済み" : "未設定"}${x.active ? "" : "・退職済み"}</div></div>${x.can_edit===false ? '<span class="locked">オーナー管理</span>' : `<button class="btn edit" data-id="${x.id}">${x.active ? "編集" : "確認"}</button>`}</article>`;
               })
               .join("") ||
             '<div class="card muted">該当するスタッフはいません</div>';
@@ -503,7 +563,8 @@
           $("#email").disabled = !!x?.auth_user_id;
           $("#emailHelp").textContent = x?.auth_user_id
             ? "ログイン連携済みです。スタッフ本人が招待メールからパスワードを設定します。"
-            : "登録すると本人に招待メールを送り、本人がパスワードを設定します。";
+            : x ? "空欄なら名簿だけを保存します。入力すると本人にログイン招待を送ります。" : "登録すると本人に招待メールを送り、本人がパスワードを設定します。";
+          $("#type option[value=excluded]").disabled = !demo && !data.company_admin;
           $("#type").value = x?.employment_type || "part_time";
           $("#wage").value = x?.hourly_wage ?? 1150;
           $("#salary").value = x?.monthly_salary ?? "";
@@ -541,7 +602,9 @@
         }
         function togglePay() {
           const fixed = $("#type").value === "fixed_salary";
-          $("#wageBox").hidden = fixed;
+          const excluded = $("#type").value === "excluded";
+          $("#noPay").hidden = !excluded;
+          $("#wageBox").hidden = fixed || excluded;
           $("#salaryBox").hidden = !fixed;
         }
         async function save() {
@@ -556,6 +619,9 @@
           try {
             $("#save").disabled = true;
             if($("#staffPalette").querySelector('[aria-pressed="true"]')?.disabled){$("#formMsg").textContent="勤務店舗で使用中です。別の色を選んでください";return;}
+            if ($("#type").value === "excluded" && (!assignments.length || assignments.some(a=>a.role!=="owner"))) {
+              $("#formMsg").textContent="勤務する全店舗の役割をオーナーにしてください。";return;
+            }
             if(demo){
               const name=$("#name").value.trim();
               if(!name||!assignments.length){$("#formMsg").textContent="名前と勤務店舗を入力してください";return;}
@@ -567,10 +633,12 @@
               $("#modal").classList.remove("open");render();$("#msg").textContent="見本に反映しました";return;
             }
             const email = $("#email").value.trim().toLowerCase();
-            if ((!id || !data.staff.find((x) => x.id === id)?.auth_user_id) && !email) {
+            if (!id && !email) {
               $("#formMsg").textContent = "スタッフ用メールアドレスを入力してください";
               return;
             }
+            if (email && !$("#email").checkValidity()) { $("#formMsg").textContent="メールアドレスを確認してください";return; }
+            if ($("#type").value==="excluded" && !confirm("今月から給与計算の対象外にしますか？ 勤務時間は残ります。")) return;
             const storeNames = assignments.map((x) => data.stores.find((s) => s.id === x.store_id)?.name || "").filter(Boolean).join("・");
             if (email && !confirm(`${email} にスタッフログイン招待を送ります。所属店舗：${storeNames}`)) return;
             const result = await call("POST", {
@@ -590,14 +658,15 @@
               try {
                 await call("POST", { action: "invite", staff_id: result.staff.id, email });
               } catch (inviteError) {
+                $("#staffId").value=result.staff.id;
                 $("#formMsg").textContent = "名簿は保存しましたが、招待メールを送れませんでした：" + inviteError.message + "。店舗責任者に確認してください。";
                 await load();
                 return;
               }
             }
             $("#modal").classList.remove("open");
-            $("#msg").textContent = email ? "名簿を保存し、ログイン招待メールを送信しました。" : "名簿を保存しました。";
             await load();
+            if (!$("#msg").textContent) $("#msg").textContent = email ? "名簿を保存し、ログイン招待メールを送信しました。" : "名簿を保存しました。";
           } catch (e) {
             $("#formMsg").textContent = e.message;
           } finally {

@@ -151,3 +151,5 @@ expect('店舗ホームに改行記号を表示しない', !((await source('stor
 for (const check of checks) console.log(`${check.ok ? 'PASS' : 'FAIL'}  ${check.name}`);
 if (checks.some((check) => !check.ok)) process.exitCode = 1;
 else console.log(`\n${checks.length}/${checks.length} checks passed`);
+
+await import("../tests/staff-setup.mjs");
