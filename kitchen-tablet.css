@@ -42,3 +42,15 @@
 .addition-options {font-size:16px;font-weight:700;color:#424b57;margin-top:5px}
 @media(min-width:800px){.omission-banner{font-size:24px;padding:12px 14px}.addition-options{font-size:18px}}
 @media(max-width:799px){.kitchen-summary{margin-bottom:12px}.kitchen-summary strong{width:100%;font-size:17px}.kitchen-summary .summary-chip{font-size:14px;padding:7px 10px}}
+
+#test-pair { padding:12px 0; border-top:1px solid #ddd }
+#pair-qr { margin:12px auto; width:max-content; padding:16px; background:#fff }
+#pair-qr img { width:176px; height:176px }
+#pair-message { margin:8px 0; font-weight:650 }
+#test-pair button,.test-sender button,.test-sender a { min-height:44px; padding:9px 14px; border:1px solid #ccd1ce; border-radius:9px; background:#fff; color:#18281e; font:inherit; font-weight:700 }
+#pair-start,.test-sender button { background:#234b37; color:white }
+#test-pair [hidden],.test-sender [hidden] { display:none!important }
+.test-sender { margin:0; background:#f6f6f1; font-family:system-ui,sans-serif; color:#17231d }
+.test-sender main { max-width:31rem; margin:2rem auto; padding:1.25rem }
+.test-sender h1 { font-size:1.6rem; margin:.25rem 0 1rem }
+.test-sender a { display:inline-flex; align-items:center }

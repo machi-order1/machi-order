@@ -14,8 +14,6 @@
       const link = document.querySelector(`.mo-appnav a[href="${href}"]`);
       if (link) link.hidden = true; // These pages are currently Nagahama-specific.
     }
-    const test = document.querySelector('.test-actions a[href="/takeout.html"]');
-    if (test) test.remove(); // Do not send a Shirakibaru test to Nagahama.
   }
   const summary = document.createElement('div');
   summary.className = 'kitchen-summary';

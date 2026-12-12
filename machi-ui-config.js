@@ -2,8 +2,10 @@
 (function(){
  const isKitchen=location.pathname==='/kitchen.html'||location.pathname==='/kitchen';
  const isCashier=location.pathname==='/cashier.html'||location.pathname==='/cashier';
- const params=new URLSearchParams(location.search),storeKey=isKitchen?params.get('store'):null;
- const requestedStoreId=storeKey==='shirakibaru'?2:Number(params.get('store_id')||localStorage.getItem('machi_store_id')||1);
+ const params=new URLSearchParams(location.search),orderScreen=isKitchen||isCashier;
+ const storeKey=orderScreen?params.get('store'):null;
+ const requestedStoreId=storeKey==='shirakibaru'?2:storeKey==='nagahama'?1:
+   Number(params.get('store_id')||(orderScreen?1:localStorage.getItem('machi_store_id'))||1);
  const storeId=[1,2].includes(requestedStoreId)?requestedStoreId:1;
  localStorage.setItem('machi_store_id',String(storeId));
  window.MACHI_STORE_ID=storeId;
@@ -88,7 +90,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 document.addEventListener('DOMContentLoaded',()=>{
  const isKitchen=location.pathname==='/kitchen.html'||location.pathname==='/kitchen';
  if(!isKitchen)return;
- const kitchenParams=new URLSearchParams(location.search),white=kitchenParams.get('store')==='shirakibaru'||kitchenParams.get('store_id')==='2',head=document.querySelector('.headside');
+ const white=window.MACHI_STORE_ID===2,head=document.querySelector('.headside');
  if(!head||head.querySelector('.oral-order-link'))return;
  const link=document.createElement('a');link.className='device-test oral-order-link';
  link.style.textDecoration='none';link.href='/staff-order.html?store_id='+(white?'2':'1');link.textContent='＋ 口頭注文';

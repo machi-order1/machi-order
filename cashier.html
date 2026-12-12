@@ -26,7 +26,7 @@
   </main>
   <nav class="mo-appnav"><a href="/store-command.html"><b>⌂</b>ホーム</a><a href="/kitchen.html"><b>🍳</b>厨房</a><a href="/today.html"><b>✓</b>今日</a><a class="active" href="/cashier.html"><b>¥</b>会計</a><a href="/staff.html"><b>☰</b>その他</a></nav>
   <script>
-    const STORE_CODE=new URLSearchParams(location.search).get('store')==='shirakibaru'?'shirakibaru':'nagahama';
+    const STORE_CODE=window.MACHI_STORE_ID===2?'shirakibaru':'nagahama';
     const STORE_ID=STORE_CODE==='shirakibaru'?2:1;
     const API='https://tejglrlkaqolbghoagqj.supabase.co/functions/v1/cashier-api?store_id='+STORE_ID,AUTH='https://tejglrlkaqolbghoagqj.supabase.co/auth/v1/token',KEY='sb_publishable_beZla85Y6Ngrx0hji9I9rg_FbcRSUoT';
     const LOGIN_URL='/login.html?next='+encodeURIComponent('/cashier.html'+(STORE_CODE==='shirakibaru'?'?store=shirakibaru':''));
