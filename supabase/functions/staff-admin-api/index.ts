@@ -225,103 +225,19 @@ Deno.serve(async (req: Request) => {
         left_on: null,
         updated_at: new Date().toISOString(),
       };
-      let saved: any, error: any;
-      if (action === "create")
-        ({ data: saved, error } = await sb
-          .from("staff_roster")
-          .insert(row)
-          .select()
-          .single());
-      else {
-        if (!id) return out({ error: "スタッフIDが必要です" }, 400);
-        ({ data: saved, error } = await sb
-          .from("staff_roster")
-          .update(row)
-          .eq("id", id)
-          .eq("company_id", companyId)
-          .select()
-          .single());
-      }
-      if (error)
-        return out(
-          {
-            error:
-              error.code === "23505"
-                ? "同じ名前のスタッフが登録済みです"
-                : "保存できませんでした",
-          },
-          409,
-        );
-      await sb
-        .from("staff_store_assignments")
-        .update({ active: false, updated_at: new Date().toISOString() })
-        .eq("staff_id", saved.id);
-      const rows = assignments.map((x: any) => ({
-        staff_id: saved.id,
-        store_id: Number(x.store_id),
-        role: ["manager", "owner"].includes(x.role) ? x.role : "staff",
-        active: true,
-        updated_at: new Date().toISOString(),
-      }));
-      const { error: ae } = await sb
-        .from("staff_store_assignments")
-        .upsert(rows, { onConflict: "staff_id,store_id" });
-      if (ae) throw ae;
-      if (pin) {
-        const { error: pe } = await sb.rpc("set_staff_kiosk_pin", {
-          p_staff_id: saved.id,
-          p_pin: pin,
-          p_updated_by: user.id,
-        });
-        if (pe) throw pe;
-      }
-      await sb
-        .from("audit_logs")
-        .insert({
-          company_id: companyId,
-          user_id: user.id,
-          action: "staff_" + action,
-          entity_type: "staff_roster",
-          entity_id: String(saved.id),
-          details: {
-            display_name: name,
-            assignments: rows,
-            kiosk_pin_changed: !!pin,
-          },
-        });
-      return out({ ok: true, staff: saved });
+      return await persistRoster(row);
     }
-    if (["deactivate", "reactivate"].includes(action)) {
-      if (!id) return out({ error: "スタッフIDが必要です" }, 400);
-      const active = action === "reactivate";
-      const { data, error } = await sb
-        .from("staff_roster")
-        .update({
-          active,
-          left_on: active ? null : new Date().toISOString().slice(0, 10),
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", id)
-        .eq("company_id", companyId)
-        .select()
-        .maybeSingle();
-      if (error) throw error;
-      if (!data) return out({ error: "スタッフが見つかりません" }, 404);
-      await sb
-        .from("staff_store_assignments")
-        .update({ active, updated_at: new Date().toISOString() })
-        .eq("staff_id", id);
-      await sb
-        .from("audit_logs")
-        .insert({
-          company_id: companyId,
-          user_id: user.id,
-          action: "staff_" + action,
-          entity_type: "staff_roster",
-          entity_id: String(id),
-          details: { display_name: data.display_name },
-        });
-      return out({ ok: true });
+    if (["deactivate","reactivate"].includes(action) && id) return await persistRoster({});
+    async function persistRoster(row: Record<string,unknown>) {
+      const {data,error}=await sb.rpc("save_staff_roster_stores",{
+        p_company:companyId,p_staff:id,p_row:row,p_assignments:assignments,p_action:action,p_actor:user.id,p_pin:pin
+      });
+      if(error){
+        const message=error.message.startsWith("この色は")?error.message:
+          error.code==="23505"?"同じ名前のスタッフが登録済みです":"名簿を保存できませんでした";
+        return out({error:message},409);
+      }
+      return out({ok:true,staff:data});
     }
     return out({ error: "未対応の操作です" }, 400);
   } catch (e) {
