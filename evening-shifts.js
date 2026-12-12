@@ -310,7 +310,10 @@ function drawCalendar(){
   const length=last-first;
   grid.style.setProperty("--hours",length/60);
   grid.append(node("span"));
-  for(const date of dates)grid.append(node("b",weekday(date)+" "+Number(date.slice(-2)),"cal-date"));
+  for(const date of dates){
+    const b=node("button",weekday(date)+" "+Number(date.slice(-2)),"cal-date");
+    b.setAttribute("aria-label",date+"の日別シフト");b.onclick=()=>showDay(date);grid.append(b);
+  }
   const axis=node("div",null,"cal-axis");
   for(let m=first;m<=last;m+=60){const t=node("span",String(m/60));t.style.top=(m-first)*100/length+"%";axis.append(t);}
   grid.append(axis);
@@ -337,7 +340,7 @@ function drawCalendar(){
         b.title=date+" "+duration+" "+e.name;b.setAttribute("aria-label",b.title);
         b.onclick=()=>{const body=node("div");if(e.gap){
           for(const r of e.roles||[e.role])candidateList(body,date,e.start,e.end,r.replace(/ \d+人$/,""));
-        }else body.append(node("strong",e.name));open(date+"（"+weekday(date)+"） "+duration,body);};
+        }else body.append(node("strong",e.name));const daily=node("button","この日を開く");daily.onclick=()=>showDay(date);body.append(daily);open(date+"（"+weekday(date)+"） "+duration,body);};
         col.append(b);
       }
       group=[];ends=[];
@@ -361,8 +364,75 @@ function drawCalendar(){
   }
 }
 
+let activeDay=new URLSearchParams(location.search).get("day");
+function showDay(date){
+  activeDay=date;
+  const box=$("daily"), day=board.days.find(d=>d.work_date===date);
+  document.body.classList.toggle("day-mode",Boolean(day));box.hidden=!day;box.replaceChildren();
+  if(!day)return;
+  const back=node("button","‹ 週間表に戻る");back.onclick=()=>showDay(null);
+  box.append(back,node("h2",date+"（"+weekday(date)+"）の日別シフト"));
+  const roster=node("div"), editor=node("div");
+  box.append(roster,editor);roster.append(node("h3","勤務予定"));
+  const scheduled=board.shifts.filter(s=>s.date===date&&s.start&&s.end).sort((a,b)=>a.start.localeCompare(b.start));
+  for(const shift of scheduled){
+    const person=board.staff.find(p=>p.id===shift.staff_id),line=node("div",null,"day-line"),dot=node("i");
+    dot.style.backgroundColor=staffColor(shift.staff_id);
+    line.append(dot,node("b",person?.name||"名簿未登録"),node("span",shift.start.slice(0,5)+"〜"+shift.end.slice(0,5)));
+    if(person&&date>=today){const edit=node("button","時間変更");edit.onclick=()=>editDay(shift);line.append(edit);}
+    roster.append(line);
+  }
+  if(!scheduled.length)roster.append(node("p","まだ配置されていません"));
+  if(date>=today&&board.staff.length){const plus=node("button","＋ スタッフを追加");plus.onclick=()=>editDay(null);roster.append(plus);}
+  box.append(node("h3","昼の時間帯別人数"));
+  for(const block of lunchStatus(board,date)){
+    const line=node("div",null,"day-line");
+    line.append(node("b",block.start+"〜"+block.end),node("span",block.people.length+"人／必要"+block.need+"人"));
+    if(block.missing||block.trainerMissing){
+      const role=block.trainerMissing?"指導担当":"スタッフ",toggle=node("button",block.trainerMissing?"指導担当を探す":"あと"+block.missing+"人を探す"), candidates=node("div");
+      toggle.onclick=()=>{if(candidates.childElementCount)candidates.replaceChildren();else candidateList(candidates,date,block.start,block.end,role);};
+      line.append(toggle);box.append(line,candidates);
+    }else box.append(line);
+  }
+  if(!day.trading_enabled||day.mode==="closed")box.append(node("p","夜営業は休止中"));
+  else for(const gap of coverage(day,board.shifts,board.staff).gaps)box.append(node("p","夜 "+gap.start+"〜"+gap.end+"　"+gap.roles.join("・")+" が不足","day-status"));
+  function editDay(original){
+    const owner=board, f=form(original?"勤務時間を変更":"スタッフを追加");
+    const person=select(Object.fromEntries(board.staff.map(p=>[p.id,p.name])),original?.staff_id||board.staff[0].id);
+    person.disabled=Boolean(original);
+    const start=time(original?.start||"12:00"),end=time(original?.end||"14:00"),status=node("p"), submit=button(preview?"見本に反映":"勤務予定を保存");
+    f.line.append(label("スタッフ",person),label("開始",start),label("終了",end),submit,status);editor.replaceChildren(f.el);start.focus();
+    f.el.onsubmit=async event=>{
+      event.preventDefault();if(submit.disabled)return;
+      const id=Number(person.value), from=start.value,to=end.value;
+      if(from>=to){status.textContent="終了は開始より後にしてください";return;}
+      if(owner.shifts.some(s=>s!==original&&s.date===date&&s.staff_id===id&&s.start&&s.end&&s.start.slice(0,5)<to&&s.end.slice(0,5)>from)){status.textContent="このスタッフには重なる勤務があります";return;}
+      submit.disabled=true;
+      try{
+        if(preview){
+          const target=original||{date,staff_id:id};target.start=from;target.end=to;if(!original)owner.shifts.push(target);
+          render();message("見本に反映しました。この画面で確認できます。");return;
+        }
+        const headers={Authorization:"Bearer "+token(),"Content-Type":"application/json"};
+        const body={action:original?"shift_update":"shift_create",staff_id:id,store_id:owner.store,shift_date:date,scheduled_start:from,scheduled_end:to};
+        if(original){
+          const r=await fetch(api+"?"+new URLSearchParams({month:date.slice(0,7),store_id:owner.store}),{headers,cache:"no-store"});
+          if(!r.ok)throw Error("勤務予定を確認できませんでした");
+          const data=await r.json(), matches=data.staff.find(p=>p.id===id)?.shifts.filter(s=>s.shift_date===date&&s.status==="scheduled"&&s.scheduled_start?.slice(0,5)===original.start.slice(0,5)&&s.scheduled_end?.slice(0,5)===original.end.slice(0,5));
+          if(matches?.length!==1)throw Error("勤務が変更済みか打刻済みです。再読み込みしてください");
+          body.shift_id=matches[0].id;body.expected_updated_at=matches[0].updated_at;
+        }
+        if(owner!==board||activeDay!==date||!f.el.isConnected)return;
+        const r=await fetch(api,{method:"POST",headers,body:JSON.stringify(body)}), result=await r.json();
+        if(!r.ok)throw Error(result.error||"保存できませんでした");
+        await load("勤務予定を保存しました");
+      }catch(error){status.textContent=error.message;}
+      finally{submit.disabled=false;}
+    };
+  }
+}
 function render() {
-  drawCalendar();$("calendar").hidden=false;
+  drawCalendar();$("calendar").hidden=false;showDay(activeDay);
   drawWeek();
   $("controls").hidden=false;
   $("store").replaceChildren(...board.stores.map(s=>new Option(s.name,s.id)));
