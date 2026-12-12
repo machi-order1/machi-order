@@ -260,6 +260,13 @@ Deno.serve(async (req: Request) => {
     }
     if (req.method !== "POST") return O({ error: "未対応の操作です" }, 405);
     const b = await req.json();
+    if (b.action === "week_assign") {
+      const store = Number(b.store_id);
+      if (!storeIds.includes(store)) return O({error:"店舗権限がありません"},403);
+      const {error} = await sb.rpc("assign_weekly_openings", {p_store:store,p_actor:user.id,p_staff:b.staff_id,p_slots:b.slots});
+      if (error) return O({error:error.message},409);
+      return O({ok:true});
+    }
     if (["evening_rule","evening_template","evening_skill","evening_assign"].includes(b.action)) {
       const store = Number(b.store_id);
       if (!storeIds.includes(store)) return O({error:"店舗権限がありません"},403);

@@ -59,5 +59,7 @@ jobs:
         run: node tests/evening-staffing.mjs
       - name: Check mobile shift request selection
         run: node tests/shift-request-selection.mjs
+      - name: Check weekly board assignments
+        run: node tests/weekly-board-assignment.mjs
       - name: Run V71 regression checks
         run: node scripts/qa-v71.mjs
