@@ -203,7 +203,14 @@
           grid-column: 1/-1;
         }
       }
-    #staffPalette{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}#staffPalette button{font:inherit;font-size:12px;position:relative;background:white;border:1px solid #ddd;border-radius:6px;padding:4px;min-height:45px}#staffPalette button:before{content:"";display:block;height:14px;background:var(--swatch);border-radius:3px}#staffPalette [aria-pressed=true]{outline:2px solid #143c30;outline-offset:-2px;font-weight:bold}#staffPalette .used:after{content:"●";position:absolute;right:5px;top:1px;color:white;text-shadow:0 0 2px black}
+    #staffPalette{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;padding:4px 2px}
+    #staffPalette button{appearance:none;position:relative;background:var(--swatch);color:var(--ink);border:0;border-radius:9px;min-width:0;min-height:44px;font:700 20px/1 system-ui;cursor:pointer}
+    #staffPalette button:nth-child(n+25):nth-child(-n+30){margin-top:8px}
+    #staffPalette [aria-pressed=true]{outline:2px solid #161616;outline-offset:1px}
+    #staffPalette [aria-pressed=true]::before{content:"✓"}
+    #staffPalette .used::after{content:"";position:absolute;right:5px;top:5px;width:5px;height:5px;border-radius:50%;background:var(--ink)}
+    #colorName{display:block;margin:12px 0 3px}#colorName::before{content:"";display:inline-block;background:var(--swatch);width:1em;height:1em;border-radius:50%;vertical-align:-2px;margin-right:.5em}
+    #previewLabel{margin:12px 0 5px;font-size:13px}#colorPreview{padding:10px 14px;border-radius:8px;overflow-wrap:anywhere}#colorPreview b{margin-right:.6em}
     </style>
   </head>
   <body>
@@ -298,7 +305,7 @@
           <div class="muted" id="pinStatus">未設定</div>
         </div>
         <div class="field">
-          <label for="staffPalette">シフト表の色</label><div id="staffPalette"></div><span class="muted" id="colorOwner"></span></div><div class="field">
+          <label id="paletteLabel">シフト表の色</label><div id="staffPalette" role="group" aria-labelledby="paletteLabel"></div><b id="colorName" aria-live="polite"></b><span class="muted" id="colorOwner"></span><p id="previewLabel">シフト表での見え方（例）</p><div id="colorPreview"><b id="previewName"></b><span>10:30〜15:00</span></div></div><div class="field">
           <label for="note">得意な仕事・勤務上の特性・メモ（任意）</label
           ><textarea placeholder="例：昼ピークの調理が得意、閉店作業は研修中" id="note" maxlength="500"></textarea>
         </div>
@@ -319,7 +326,7 @@
       </div>
     </div>
     <script type="module">
-      import {staffColors,rosterColor} from "./staff-colors.js";
+      import {staffColors,rosterColor,shiftInk} from "./staff-colors.js";
       (() => {
         const API =
             "https://tejglrlkaqolbghoagqj.supabase.co/functions/v1/staff-admin-api",
@@ -457,25 +464,38 @@
           const peers=data.staff.filter(p=>p.active && p.id!==person?.id);
           const previous=!demo && person && localStorage.getItem("shift-color-live-"+person.id);
           selectedColor=person?rosterColor({...person,shift_color:person.shift_color||previous}):(staffColors.find(([,c])=>!peers.some(p=>rosterColor(p)===c))||staffColors[0])[1];
-          const draw=()=>{
-            $("#staffPalette").replaceChildren();
-            const choices=staffColors.some(([,c])=>c===selectedColor)?staffColors:[...staffColors,["以前の色",selectedColor]];
-            for(const [name,color] of choices){
-              const owners=peers.filter(p=>rosterColor(p)===color).map(p=>p.display_name).join("・");
-              const b=document.createElement("button");b.type="button";b.style.setProperty("--swatch",color);
-              b.textContent=name;b.title=name+"　"+(owners||"未使用");b.setAttribute("aria-pressed",String(color===selectedColor));
-              if(owners)b.className="used";
-              b.onclick=()=>{selectedColor=color;draw();};$("#staffPalette").append(b);
-            }
-            const names=peers.filter(p=>rosterColor(p)===selectedColor).map(p=>p.display_name);
-            $("#colorOwner").textContent=names.length?"同じ色を使用中："+names.join("・"):"ほかのスタッフはこの色を使っていません";
-          };draw();
+          const choices=[...staffColors];
+          if(!choices.some(([,c])=>c===selectedColor))choices.push(["以前の色",selectedColor]);
+          const palette=$("#staffPalette");
+          palette.replaceChildren();
+          function choose(name,color,owners){
+            selectedColor=color;
+            for(const b of palette.children)b.setAttribute("aria-pressed",String(b.value===color));
+            $("#colorName").textContent=name;
+            $("#colorName").style.setProperty("--swatch",color);
+            $("#colorOwner").textContent=owners?"同じ色を使用中："+owners:"ほかのスタッフは使用していません";
+            $("#colorPreview").style.backgroundColor=color;
+            $("#colorPreview").style.color=shiftInk(color);
+          }
+          for(const [name,color] of choices){
+            const owners=peers.filter(p=>rosterColor(p)===color).map(p=>p.display_name).join("・");
+            const b=document.createElement("button");
+            b.type="button";b.value=color;b.title=name+"　"+(owners||"未使用");
+            b.setAttribute("aria-label",b.title);b.setAttribute("aria-pressed","false");
+            b.style.setProperty("--swatch",color);b.style.setProperty("--ink",shiftInk(color));
+            if(owners)b.className="used";
+            b.onclick=()=>choose(name,color,owners);palette.append(b);
+            if(color===selectedColor)choose(name,color,owners);
+          }
         }
+        function updatePreviewName(){ $("#previewName").textContent=$("#name").value.trim()||"スタッフ名"; }
+        $("#name").oninput=updatePreviewName;
         function open(x = null) {
           pickColors(x);
           $("#staffId").value = x?.id || "";
           $("#title").textContent = x ? "スタッフ編集" : "スタッフ追加";
           $("#name").value = x?.display_name || "";
+          updatePreviewName();
           $("#email").value = "";
           $("#email").disabled = !!x?.auth_user_id;
           $("#emailHelp").textContent = x?.auth_user_id
