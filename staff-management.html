@@ -208,7 +208,7 @@
     #staffPalette button:nth-child(n+25):nth-child(-n+30){margin-top:8px}
     #staffPalette [aria-pressed=true]{outline:2px solid #161616;outline-offset:1px}
     #staffPalette [aria-pressed=true]::before{content:"✓"}
-    #staffPalette .used::after{content:"";position:absolute;right:5px;top:5px;width:5px;height:5px;border-radius:50%;background:var(--ink)}
+    #staffPalette button.owned{font-size:11px;font-weight:650;line-height:1.2;padding:2px;overflow-wrap:anywhere;opacity:1}#staffPalette .used::after{content:"";position:absolute;right:5px;top:5px;width:5px;height:5px;border-radius:50%;background:var(--ink)}
     #colorName{display:block;margin:12px 0 3px}#colorName::before{content:"";display:inline-block;background:var(--swatch);width:1em;height:1em;border-radius:50%;vertical-align:-2px;margin-right:.5em}
     #previewLabel{margin:12px 0 5px;font-size:13px}#colorPreview{padding:10px 14px;border-radius:8px;overflow-wrap:anywhere}#colorPreview b{margin-right:.6em}
     </style>
@@ -346,7 +346,8 @@
             ["山本 陽子","森 はるか","中村 翔太","田中 葵"].map((display_name,i)=>({
               id:i+1,display_name,active:true,employment_type:"part_time",hourly_wage:1150,
               note:["昼ピークの調理・新人指導","閉店作業を研修中","昼の応援可","新人指導可"][i],
-              staff_store_assignments:[{store_id:i%2+1,role:"staff",active:true}]
+              shift_color:staffColors[[15,36,40,12][i]][1],
+              staff_store_assignments:(i===0?[1,2]:[i%2+1]).map(store_id=>({store_id,role:"staff",active:true}))
             }))
           };
           $("#msg").textContent="";render();
@@ -460,10 +461,11 @@
             .join("");
         }
         let selectedColor;
-        function pickColors(person) {
-          const peers=data.staff.filter(p=>p.active && p.id!==person?.id);
+        function pickColors(person, keep=false) {
+          const stores=new Set([...document.querySelectorAll("[data-store]:checked")].map(el=>Number(el.dataset.store)));
+          const peers=data.staff.filter(p=>p.active && p.id!==person?.id && p.staff_store_assignments.some(a=>a.active && stores.has(a.store_id)));
           const previous=!demo && person && localStorage.getItem("shift-color-live-"+person.id);
-          selectedColor=person?rosterColor({...person,shift_color:person.shift_color||previous}):(staffColors.find(([,c])=>!peers.some(p=>rosterColor(p)===c))||staffColors[0])[1];
+          if(!keep)selectedColor=person?rosterColor({...person,shift_color:person.shift_color||previous}):(staffColors.find(([,c])=>!peers.some(p=>rosterColor(p)===c))||staffColors[0])[1];
           const choices=[...staffColors];
           if(!choices.some(([,c])=>c===selectedColor))choices.push(["以前の色",selectedColor]);
           const palette=$("#staffPalette");
@@ -473,17 +475,18 @@
             for(const b of palette.children)b.setAttribute("aria-pressed",String(b.value===color));
             $("#colorName").textContent=name;
             $("#colorName").style.setProperty("--swatch",color);
-            $("#colorOwner").textContent=owners?"同じ色を使用中："+owners:"ほかのスタッフは使用していません";
+            $("#colorOwner").textContent=!stores.size?"勤務店舗を選ぶと使用中の色が表示されます":owners?"使用中："+owners+"。別の色を選んでください":"この店舗で選べる色です";
             $("#colorPreview").style.backgroundColor=color;
             $("#colorPreview").style.color=shiftInk(color);
           }
           for(const [name,color] of choices){
-            const owners=peers.filter(p=>rosterColor(p)===color).map(p=>p.display_name).join("・");
+            const owners=peers.filter(p=>p.shift_color===color).map(p=>p.display_name).join("・");
             const b=document.createElement("button");
             b.type="button";b.value=color;b.title=name+"　"+(owners||"未使用");
             b.setAttribute("aria-label",b.title);b.setAttribute("aria-pressed","false");
             b.style.setProperty("--swatch",color);b.style.setProperty("--ink",shiftInk(color));
-            if(owners)b.className="used";
+            if(owners){b.className="used owned";b.disabled=true;b.textContent=owners;}
+            else if(person?.active && person.shift_color===color){b.className="owned";b.textContent=person.display_name;}
             b.onclick=()=>choose(name,color,owners);palette.append(b);
             if(color===selectedColor)choose(name,color,owners);
           }
@@ -491,7 +494,7 @@
         function updatePreviewName(){ $("#previewName").textContent=$("#name").value.trim()||"スタッフ名"; }
         $("#name").oninput=updatePreviewName;
         function open(x = null) {
-          pickColors(x);
+
           $("#staffId").value = x?.id || "";
           $("#title").textContent = x ? "スタッフ編集" : "スタッフ追加";
           $("#name").value = x?.display_name || "";
@@ -515,7 +518,8 @@
           $("#deactivate").textContent = x?.active
             ? "退職・名簿から外す"
             : "復職させる";
-          storeFields(x);
+          storeFields(x);pickColors(x);
+          $("#stores").onchange=()=>pickColors(x,true);
           togglePay();
           $("#formMsg").textContent = "";
           $("#modal").classList.add("open");
@@ -551,6 +555,7 @@
             id = Number($("#staffId").value || 0);
           try {
             $("#save").disabled = true;
+            if($("#staffPalette").querySelector('[aria-pressed="true"]')?.disabled){$("#formMsg").textContent="勤務店舗で使用中です。別の色を選んでください";return;}
             if(demo){
               const name=$("#name").value.trim();
               if(!name||!assignments.length){$("#formMsg").textContent="名前と勤務店舗を入力してください";return;}
