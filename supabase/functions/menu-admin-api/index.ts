@@ -50,6 +50,10 @@ Deno.serve(async (req: Request) => {
       if (rulesError) throw rulesError
       const { count: activeTableCount, error: tableError } = await sb.from('dining_tables').select('id', { count: 'exact', head: true }).eq('store_id', storeId).eq('active', true)
       if (tableError) throw tableError
+      const { count: diningQrCount, error: qrError } = await sb.from('dining_tables')
+        .select('id', { count: 'exact', head: true }).eq('store_id', storeId).eq('active', true)
+        .in('seat_type', ['counter', 'table']).not('qr_token', 'is', null)
+      if (qrError) throw qrError
       const { data: settings, error: settingsError } = await sb.from('store_settings').select('ordering_enabled').eq('store_id', storeId).maybeSingle()
       if (settingsError) throw settingsError
       const todayJst = new Date(Date.now() + 9 * 60 * 60_000).toISOString().slice(0, 10)
@@ -70,6 +74,7 @@ Deno.serve(async (req: Request) => {
         ordering_enabled: settings?.ordering_enabled !== false,
         diagnostics: {
           active_table_count: activeTableCount || 0,
+          active_dining_qr_count: diningQrCount,
           active_product_count: (products || []).length,
           customer_visible_product_count: (products || []).filter((p: any) => p.customer_visible).length,
           unavailable_product_count: (products || []).filter((p: any) => (statusMap.get(Number(p.id))?.sale_status || 'available') !== 'available').length,
@@ -126,12 +131,22 @@ Deno.serve(async (req: Request) => {
     if (action === 'record_opening_check') {
       const score = Number(body.score), total = Number(body.total)
       if (!Number.isInteger(score) || !Number.isInteger(total) || total < 1 || total > 20 || score !== total) return json({ error: '営業前チェックが完了していません' }, 400)
-      const todayJst = new Date(Date.now() + 9 * 60 * 60_000).toISOString().slice(0, 10)
-      const startUtc = new Date(`${todayJst}T00:00:00+09:00`).toISOString()
-      const { data: existing } = await sb.from('audit_logs').select('id,created_at').eq('store_id', storeId).eq('action', 'opening_check_completed').gte('created_at', startUtc).limit(1).maybeSingle()
-      if (existing) return json({ ok: true, already_recorded: true, completed_at: existing.created_at })
-      await writeAudit('opening_check_completed', 'store', String(storeId), { score, total, checked_at: new Date().toISOString() })
-      return json({ ok: true, completed_at: new Date().toISOString() })
+      const checkedAt = new Date().toISOString()
+      const { error: saveError } = await sb.from('audit_logs').insert({
+        store_id: storeId, user_id: userData.user.id, action: 'opening_check_completed', entity_type: 'store',
+        entity_id: String(storeId), created_at: checkedAt, details: { score, total, checked_at: checkedAt }
+      })
+      if (saveError?.code === '23505') {
+        const todayJst = new Date(Date.parse(checkedAt) + 9 * 3600000).toISOString().slice(0, 10)
+        const start = Date.parse(todayJst + 'T00:00:00+09:00')
+        const { data: existing, error } = await sb.from('audit_logs').select('created_at')
+          .eq('store_id', storeId).eq('action', 'opening_check_completed')
+          .gte('created_at', new Date(start).toISOString()).lt('created_at', new Date(start + 86400000).toISOString()).maybeSingle()
+        if (error) throw error
+        if (existing) return json({ ok: true, already_recorded: true, completed_at: existing.created_at })
+      }
+      if (saveError) throw saveError
+      return json({ ok: true, completed_at: checkedAt })
     }
     return json({ error: '操作が正しくありません' }, 400)
   } catch (error) {
