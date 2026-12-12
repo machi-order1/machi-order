@@ -1,4 +1,4 @@
-import {rosterColor,staffColors} from "./staff-colors.js";
+import {rosterColor,staffColors,shiftInk} from "./staff-colors.js";
 import {lunchStatus} from "./week-coverage.js";
 import {coverage,defaults,fits,modes,requiredRoles,roleNames,skills,validCounts} from "./evening-coverage.js";
 
@@ -333,8 +333,7 @@ function drawCalendar(){
         const b=node("button",e.name,e.gap?"cal-gap":"cal-event");
         const color=e.gap?"":staffColor(e.staff_id);
         if(color){b.style.backgroundColor=color;
-          const rgb=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
-          b.style.color=rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722>.179?"#000":"#fff";}
+          b.style.color=shiftInk(color);}
         b.style.top=(minutes(e.start)-first)*100/length+"%";b.style.height=(minutes(e.end)-minutes(e.start))*100/length+"%";
         b.style.left=e.lane*100/ends.length+"%";b.style.width=100/ends.length+"%";
         const duration=e.start.slice(0,5)+"〜"+e.end.slice(0,5);
@@ -362,7 +361,10 @@ function drawCalendar(){
     const row=node("div",null,"cal-total"),color=node("span");
     color.style.cssText="width:1em;height:1em;border-radius:50%;background:"+staffColor(p.id);
     if(preview){
-      const choices=select(Object.fromEntries(staffColors.map(([name,c])=>[c,name])),staffColor(p.id));
+      const options=Object.fromEntries(staffColors.map(([name,c])=>[c,name]));
+      const current=staffColor(p.id);
+      if(!options[current])options[current]="以前の色";
+      const choices=select(options,current);
       choices.setAttribute("aria-label",p.name+"の見本色");
       choices.onchange=()=>{localStorage.setItem("shift-color-demo-"+p.id,choices.value);drawCalendar();};
       row.append(choices);
