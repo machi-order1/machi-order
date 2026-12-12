@@ -21,22 +21,32 @@ Deno.serve(async (request: Request) => {
     const companyId = (store as any)?.brands?.company_id
     if (!companyId) return O({ error: '店舗設定が見つかりません' }, 404)
     if (request.method === 'GET') {
-      const [{ data: items }, { data: movements }, { data: counts }, { data: lots }, { data: prepTasks }] = await Promise.all([
+      const queries = await Promise.all([
         sb.from('inventory_items').select('*').eq('company_id', companyId).eq('active', true).order('sort_order').order('name'),
-        sb.from('inventory_movements').select('inventory_item_id,quantity,occurred_at').eq('store_id', storeId),
-        sb.from('inventory_counts').select('inventory_item_id,quantity,counted_at').eq('store_id', storeId).order('counted_at', { ascending: false }),
+        sb.rpc('inventory_store_forecasts', { p_store: storeId }),
+        sb.from('inventory_supply_flags').select('inventory_item_id,level,reported_at').eq('store_id', storeId),
         sb.from('inventory_lots').select('id,inventory_item_id,quantity,received_on,expires_on,lot_code,status,prepared_at,prepared_by,prep_task_id').eq('store_id', storeId).eq('status', 'active').gt('quantity', 0).order('expires_on', { ascending: true, nullsFirst: false }).order('created_at'),
         sb.from('prep_tasks').select('id,business_date,completed_quantity,completed_at,note,input_item_id,input_quantity,output_item_id,output_lot_id,expires_on,assigned_user_id').eq('store_id', storeId).eq('status', 'done').order('completed_at', { ascending: false }).limit(20),
+        sb.rpc('inventory_weekly_learning', { p_store: storeId }),
+        sb.rpc('inventory_weekly_prep_yields', { p_store: storeId }),
+        sb.from('inventory_count_reviews').select('inventory_item_id,business_date,count_session,actual,expected,unit,learned,note,recorded_at').eq('store_id', storeId).order('id', { ascending: false }).limit(60),
       ])
-      const latest = new Map<number, any>()
-      for (const count of counts || []) if (!latest.has(count.inventory_item_id)) latest.set(count.inventory_item_id, count)
-      const output = (items || []).map((item: any) => {
-        const count = latest.get(item.id); let stock: number | null = null
-        if (count) { stock = Number(count.quantity); for (const move of movements || []) if (move.inventory_item_id === item.id && new Date(move.occurred_at) > new Date(count.counted_at)) stock += Number(move.quantity || 0) }
-        else { const rows = (movements || []).filter((move: any) => move.inventory_item_id === item.id); if (rows.length) stock = rows.reduce((total: number, move: any) => total + Number(move.quantity || 0), 0) }
-        const needsReorder = stock !== null && item.reorder_level != null && stock <= Number(item.reorder_level)
-        const suggestion = stock !== null && item.par_level != null ? Math.max(0, Number(item.par_level) - stock) : 0
-        return { ...item, stock_quantity: stock, stock_known: stock !== null, last_counted_at: count?.counted_at || null, needs_reorder: needsReorder, suggested_purchase_quantity: needsReorder ? suggestion : 0 }
+      for (const query of queries) if (query.error) throw query.error
+      const [items, projections, flags, lots, prepTasks, weekly, yields, reviews] = queries.map(q => q.data || [])
+      const byItem = new Map(projections.map((row: any) => [row.item_id, row]))
+      const byFlag = new Map(flags.map((row: any) => [row.inventory_item_id, row]))
+      const output = items.map((item: any) => {
+        const f: any = byItem.get(item.id)
+        const flag: any = byFlag.get(item.id)
+        const asNeeded = item.check_frequency === 'as_needed'
+        const stock = f?.book ?? null
+        const available = f?.expected ?? stock
+        const needsReorder = !!flag || (!asNeeded && available != null && item.reorder_level != null && available <= item.reorder_level)
+        return { ...item, stock_quantity: stock, stock_known: stock != null, last_counted_at: f?.anchor_at,
+          needs_reorder: needsReorder, suggested_purchase_quantity: needsReorder && !asNeeded && item.par_level != null ? Math.max(0, item.par_level - available) : 0,
+          supply_flag: flag || null, projected_stock_quantity: f?.expected ?? null, projected_consumption: f?.expected == null ? null : stock-f.expected,
+          forecast_source: f?.source, serving_rate: f?.rate ?? null, servings: f?.servings ?? null,
+          projection_status: f?.source === 'ready' ? 'ready' : f?.source === 'no_count' ? 'no_count' : 'incomplete' }
       })
       const names = new Map((items || []).map((item: any) => [item.id, { name: item.name, unit: item.unit, item_type: item.item_type }]))
       const lotOutput = (lots || []).map((lot: any) => ({ ...lot, ...(names.get(lot.inventory_item_id) || {}) }))
@@ -58,46 +68,12 @@ Deno.serve(async (request: Request) => {
           recipeComponents = (components || []).map((component: any) => ({ ...component, inventory_item: componentItemMap.get(Number(component.inventory_item_id)) || null }))
         }
       }
-      // Sales projection is deliberately read-only. It starts from the current
-      // book stock (latest count plus later movements) and subtracts served
-      // quantities after that count. Missing recipes or option/customized
-      // items are surfaced as incomplete instead of presenting a false total.
-      const recipeProductIds = new Set(recipeProducts.map((product: any) => Number(product.id)))
-      const recipeByProduct = new Map<number, any[]>()
-      for (const component of recipeComponents) {
-        const id = Number(component.product_id)
-        recipeByProduct.set(id, [...(recipeByProduct.get(id) || []), component])
-      }
-      const countedAt = [...latest.values()].map((count: any) => count.counted_at).filter(Boolean).sort((a: string, b: string) => new Date(a).getTime() - new Date(b).getTime())[0]
-      let servedOrders: any[] = [], projectionDataComplete = true
-      if (countedAt) {
-        const { data: orders, error: ordersError } = await sb.from('orders').select('id,served_at,order_items(product_id,product_name_snapshot,quantity,order_item_options(id))').eq('store_id', storeId).eq('status', 'served').not('served_at', 'is', null).gte('served_at', countedAt).order('served_at').limit(10000)
-        if (ordersError) throw ordersError
-        servedOrders = orders || []
-        if (servedOrders.length >= 10000) projectionDataComplete = false
-      }
-      const projectionIssues = new Set<string>()
-      const projectedItems = output.map((item: any) => {
-        const count = latest.get(Number(item.id))
-        if (!count || item.stock_quantity == null) return { ...item, projected_stock_quantity: null, projection_status: 'no_count' }
-        let consumed = 0
-        const itemIssues = new Set<string>()
-        for (const order of servedOrders) {
-          if (new Date(order.served_at).getTime() <= new Date(count.counted_at).getTime()) continue
-          for (const sold of order.order_items || []) {
-            const productId = Number(sold.product_id)
-            const components = recipeByProduct.get(productId) || []
-            if (!recipeProductIds.has(productId) || components.length === 0) itemIssues.add(sold.product_name_snapshot || `商品ID ${productId}`)
-            if ((sold.order_item_options || []).length) itemIssues.add(`${sold.product_name_snapshot || '商品'}（追加内容の材料設定が未対応）`)
-            for (const component of components) if (Number(component.inventory_item_id) === Number(item.id)) consumed += Number(component.quantity) * Number(sold.quantity || 0)
-          }
-        }
-        for (const issue of itemIssues) projectionIssues.add(issue)
-        const ready = projectionDataComplete && itemIssues.size === 0
-        return { ...item, projected_stock_quantity: ready ? Number(item.stock_quantity) - consumed : null, projected_consumption: ready ? consumed : null, projection_status: ready ? 'ready' : 'incomplete' }
-      })
-      const projectionStatus = projectionIssues.size || !projectionDataComplete ? 'incomplete' : !countedAt ? 'no_count' : projectedItems.some((item: any) => item.projection_status === 'no_count') ? 'needs_count' : 'ready'
-      return O({ store: { id: storeId, name: (store as any)?.name || '店舗' }, can_manage_items: canManageItems, items: projectedItems, lots: lotOutput, prep_history: prepOutput, reorder_suggestions: output.filter((item: any) => item.needs_reorder).map((item: any) => ({ inventory_item_id: item.id, name: item.name, current_stock: item.stock_quantity, reorder_level: item.reorder_level, par_level: item.par_level, suggested_quantity: item.suggested_purchase_quantity, unit: item.unit, purchase_location: item.purchase_location })), recipe_products: canManageItems ? recipeProducts : [], recipe_components: canManageItems ? recipeComponents : [], sales_projection: { status: projectionStatus, orders_since_count: servedOrders.length, missing_recipe_products: [...projectionIssues], data_limit_reached: !projectionDataComplete } })
+      const known = output.filter((item: any) => item.check_frequency !== 'as_needed')
+      const status = known.every((item: any) => !item.last_counted_at) ? 'no_count' : known.every((item: any) => item.projection_status === 'ready') ? 'ready' : 'incomplete'
+      return O({ store: { id: storeId, name: (store as any)?.name || '店舗' }, can_manage_items: canManageItems,
+        items: output, lots: lotOutput, prep_history: prepOutput, weekly, yields, reviews,
+        reorder_suggestions: output.filter((item: any) => item.needs_reorder).map((item: any) => ({ inventory_item_id: item.id, name: item.name, current_stock: item.stock_quantity, reorder_level: item.reorder_level, par_level: item.par_level, suggested_quantity: item.suggested_purchase_quantity, unit: item.unit, purchase_location: item.purchase_location, supply_flag: item.supply_flag })),
+        recipe_products: canManageItems ? recipeProducts : [], recipe_components: canManageItems ? recipeComponents : [], sales_projection: { status } })
     }
     if (request.method !== 'POST') return O({ error: 'Method not allowed' }, 405)
     const body = await request.json().catch(() => ({}))
@@ -162,6 +138,10 @@ Deno.serve(async (request: Request) => {
       if ((parLevel != null && (!Number.isFinite(parLevel) || parLevel < 0)) || (reorderLevel != null && (!Number.isFinite(reorderLevel) || reorderLevel < 0))) return O({ error: '基準在庫と発注点は0以上で入力してください' }, 400)
       const itemType = ['raw','prepared','sauce','frozen','drink','supply'].includes(String(body.item_type)) ? String(body.item_type) : 'raw'
       const payload = { name, unit, inventory_group: inventoryGroup, item_type: itemType, inventory_class: inventoryGroup === '備品' ? 'supplies' : inventoryGroup === '飲み物' ? 'beverage' : itemType === 'prepared' ? 'prepared_food' : 'food', par_level: parLevel, reorder_level: reorderLevel, purchase_location: body.purchase_location ? String(body.purchase_location).trim().slice(0, 100) : null, sort_order: groups.indexOf(inventoryGroup) * 1000 + Math.max(0, Math.min(999, Number(body.sort_order) || 500)) }
+      if (body.check_frequency != null) {
+        if (!['daily','twice_daily','weekly','as_needed'].includes(body.check_frequency)) return O({ error: '確認頻度を選んでください' }, 400)
+        Object.assign(payload, { check_frequency: body.check_frequency })
+      }
       if (body.action === 'item_create') {
         const { data: duplicate } = await sb.from('inventory_items').select('id,active').eq('company_id', companyId).ilike('name', name).maybeSingle()
         if (duplicate) return O({ error: duplicate.active ? '同じ名前の品目がすでにあります' : '停止中に同じ名前の品目があります。再開は管理者へ依頼してください' }, 409)
@@ -179,6 +159,22 @@ Deno.serve(async (request: Request) => {
       return O({ ok: true, item })
     }
     const itemId = Number(body.inventory_item_id), quantity = Number(body.quantity)
+    if (body.action === 'count_preview') {
+      const session = String(body.session || 'night')
+      const { data: item, error: itemError } = await sb.from('inventory_items').select('id').eq('id', itemId).eq('company_id', companyId).eq('active', true).maybeSingle()
+      if (itemError) throw itemError
+      if (!item) return O({ error: '品目が見つかりません' }, 404)
+      const { data: target, error: targetError } = await sb.from('inventory_counts').select('id').eq('store_id', storeId).eq('inventory_item_id', itemId).eq('business_date', today()).eq('count_session', session).maybeSingle()
+      if (targetError) throw targetError
+      const { data, error } = await sb.rpc('inventory_forecast_window', { p_store: storeId, p_item: itemId, p_end: new Date().toISOString(), p_skip: target?.id || null }).single()
+      if (error) throw error
+      return O({ window: data, revision: !!target })
+    }
+    if (body.action === 'supply_flag') {
+      const { error } = await sb.rpc('inventory_flag_supply', { p_store: storeId, p_item: itemId, p_level: body.level, p_user: user.id, p_seen: body.seen || null })
+      if (error) return O({ error: error.message }, 400)
+      return O({ ok: true })
+    }
     if (!Number.isInteger(itemId) || itemId < 1 || !Number.isFinite(quantity)) return O({ error: '入力内容を確認してください' }, 400)
     const { data: item } = await sb.from('inventory_items').select('id,name,unit_cost').eq('id', itemId).eq('company_id', companyId).eq('active', true).maybeSingle()
     if (!item) return O({ error: '在庫品目が見つかりません' }, 404)
@@ -186,10 +182,16 @@ Deno.serve(async (request: Request) => {
       if (quantity < 0) return O({ error: '在庫数は0以上で入力してください' }, 400)
       const businessDate = String(body.business_date || today()), session = String(body.session || 'night').slice(0, 30)
       if (!/^\d{4}-\d{2}-\d{2}$/.test(businessDate) || !['opening','midday','night'].includes(session)) return O({ error: '棚卸日時が正しくありません' }, 400)
-      const { data: count, error } = await sb.from('inventory_counts').upsert({ store_id: storeId, inventory_item_id: itemId, business_date: businessDate, count_session: session, quantity, counted_by: user.id, counted_at: new Date().toISOString() }, { onConflict: 'store_id,inventory_item_id,business_date,count_session' }).select().single()
-      if (error) throw error
+      if (body.quantity == null || body.quantity === '') return O({ error: '実在庫を入力してください' }, 400)
+      const servings = body.servings == null || body.servings === '' ? null : Number(body.servings)
+      if (servings != null && (!Number.isSafeInteger(servings) || servings < 0)) return O({ error: '販売杯数を確認してください' }, 400)
+      const { data: review, error } = await sb.rpc('record_inventory_review', { p_store: storeId, p_item: itemId, p_day: businessDate,
+        p_session: session, p_actual: quantity, p_user: user.id, p_request: body.request_id || crypto.randomUUID(),
+        p_servings: servings, p_learn: body.learn === true, p_note: String(body.note || '') })
+      if (error) return O({ error: error.message }, 400)
+      const count = { id: review.count_id, inventory_item_id: itemId, store_id: storeId, quantity: review.actual, business_date: businessDate, count_session: session, counted_at: review.recorded_at, counted_by: user.id }
       await sb.from('audit_logs').insert({ store_id: storeId, user_id: user.id, action: 'inventory_count_recorded', entity_type: 'inventory_item', entity_id: String(itemId), details: { name: item.name, business_date: businessDate, session, quantity } })
-      return O({ ok: true, count })
+      return O({ ok: true, count, review })
     }
     const type = String(body.movement_type || 'adjustment')
     if (!['purchase','usage','adjustment','waste','transfer_in','transfer_out'].includes(type)) return O({ error: '在庫処理区分が正しくありません' }, 400)
