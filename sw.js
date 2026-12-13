@@ -1,6 +1,6 @@
-const C='machi-order-v71-70';
+const C='machi-order-v71-71';
 const A=[
-  '/index.html','/login.html','/reset-password.html','/order-entry.html','/staff-order.html','/launchpad.html','/store-command.html','/product-admin.html','/product-admin-groups.js','/opening-check.html','/opening-check.js','/closing.html','/closing-overview.js','/inventory.html','/inventory-review.js','/inventory-sheet.css','/prep.html','/inventory-message-import.html','/inventory-text-parser.js','/operation-log.html','/system-check.html','/offline.html','/website-inquiries.html','/takeout-settings.html','/kitchen.html','/cashier.html','/today.html','/staff.html','/time-clock.html','/my-shifts.html','/shift-request.html','/shift-builder.html','/shift-collection.html','/shift-review.html','/emergency-cover.html','/notifications.html','/hygiene.html','/labor-dashboard.html','/daily-profit.html','/sales-report.html','/menu-sales.html','/menu-sales.js','/external-channel-sales.html','/external-channel-csv.js','/external-channel-sales.js','/financial-analysis.html','/financial-analysis.js','/receipt-capture.html','/receipt-capture.js','/invoice-management.html','/invoice-management.js','/cost-editor.html','/staff-meal.html','/staff-management.html','/staff-colors.js','/personal-shift-api.js','/attendance-kiosk.html','/attendance-face.js','/attendance-arrival-report.js','/payroll.html',
+  '/index.html','/login.html','/reset-password.html','/order-entry.html','/staff-order.html','/launchpad.html','/store-command.html','/product-admin.html','/product-admin-groups.js','/opening-check.html','/opening-check.js','/closing.html','/closing-overview.js','/register-safe.js','/inventory.html','/inventory-review.js','/inventory-sheet.css','/prep.html','/inventory-message-import.html','/inventory-text-parser.js','/operation-log.html','/system-check.html','/offline.html','/website-inquiries.html','/takeout-settings.html','/kitchen.html','/cashier.html','/today.html','/staff.html','/time-clock.html','/my-shifts.html','/shift-request.html','/shift-builder.html','/shift-collection.html','/shift-review.html','/emergency-cover.html','/notifications.html','/staff-notices.js','/hygiene.html','/labor-dashboard.html','/daily-profit.html','/sales-report.html','/menu-sales.html','/menu-sales.js','/external-channel-sales.html','/external-channel-csv.js','/external-channel-sales.js','/financial-analysis.html','/financial-analysis.js','/receipt-capture.html','/receipt-capture.js','/invoice-management.html','/invoice-management.js','/cost-editor.html','/staff-meal.html','/staff-management.html','/staff-colors.js','/personal-shift-api.js','/attendance-kiosk.html','/attendance-face.js','/attendance-arrival-report.js','/payroll.html',
   '/kitchen-tablet.css','/kitchen-tablet.js','/kitchen-device-test.js','/kitchen-test.html','/order-list-sync.js','/machi-app.js','/machi-design-system.css','/machi-ui-config.js','/daily-check.js','/filing-readiness.html','/filing-readiness.js','/filing-readiness-rules.js','/monthly-review.html','/monthly-review.js','/monthly-review-rules.js','/journal-sources.html','/journal-sources.js','/cash-reconciliation.js','/settlement-review.html','/settlement-review.js','/settlement-csv.js','/settlement-export.js','/settlement-window.js','/campaign-log.html','/campaign-log.js','/manifest.webmanifest','/kitchen.webmanifest','/kitchen-shirakibaru.webmanifest','/kitchen-shirakibaru.html','/kitchen-apps.html',
   '/assets/brand/151-logo-white.webp','/assets/vendor/qrcode.js',
   '/assets/menu-items/web/hakata-aburasoba.webp','/assets/menu-items/web/ebi-shio-aburasoba.webp','/assets/menu-items/web/iki-beef-hakata.webp','/assets/menu-items/web/iki-beef-ebi-shio.webp',
@@ -36,10 +36,17 @@ self.addEventListener('fetch',event=>{
 });
 
 self.addEventListener('push',event=>{
-  const data=event.data?.json()||{};
-  event.waitUntil(self.registration.showNotification('MACHI ORDER',{body:'スタッフ連絡に新着メッセージがあります。',tag:'staff-talk-'+Number(data.store),data:{store:Number(data.store)}}));
+  const msg=event.data?.json()||{};
+  const store=Number(msg.store)===2?2:1;
+  const page=msg.type?'notifications':'staff-talk';
+  const tag=msg.type?'notice-'+store+'-'+(msg.notice||msg.type):'staff-talk-'+store;
+  event.waitUntil(self.registration.showNotification(msg.title||'スタッフ連絡に新着メッセージがあります',{
+    body:msg.body||'',tag,data:{store,page}
+  }));
 });
 self.addEventListener('notificationclick',event=>{
   event.notification.close();
-  event.waitUntil(self.clients.openWindow('/staff-talk.html?store_id='+Number(event.notification.data?.store)));
+  const data=event.notification.data||{};
+  const page=data.page==='notifications'?'notifications':'staff-talk';
+  event.waitUntil(self.clients.openWindow('/'+page+'.html?store_id='+(Number(data.store)===2?2:1)));
 });
