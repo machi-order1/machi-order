@@ -5,25 +5,33 @@ const seatGroups = [
   ['カウンター', ['C1', 'C2']], ['3番卓', ['3A', '3B', '3C', '3D']],
   ['4番卓', ['4A', '4B']], ['5番卓', ['5A', '5B', '5C', '5D']], ['6番卓', ['6A', '6B']]
 ];
-const labels = { work: '対応中', wait: '会計待ち', done: '完了' };
+const labels = { work: '提供前', wait: '会計待ち', done: '完了履歴' };
 const compact = matchMedia('(max-width:819px), (max-height:559px)');
 const byId = id => document.getElementById(id);
+const yen = amount => '¥' + amount.toLocaleString('ja-JP');
+const prices = { '博多油そば': 1000, 'えび塩油そば': 1000, 'チャーシュー博多油そば': 1300,
+  '生卵': 100, '半熟卵': 100, '生ビール': 600, 'コーラ': 300, 'チャーシュー丼 小': 400, 'Eセット': 600 };
 let orders = [];
+let mode = 'split';
+let pages = { work: 0, wait: 0, done: 0 };
 let selected = null;
-let tab = 'work';
-let page = 0;
-let popup = false;
+let detailView = 'service';
+let originOrder = null;
 
 function seatName(key) {
   if (key[0] === 'C') return 'カウンター' + key[1];
   return key[0] + '番卓 ' + key[1] + '席';
 }
 function food(name, qty = 1, note = '') {
-  return { name, qty, served: 0, note };
+  return { name, qty, served: 0, note, charge: { name, qty, unit: prices[name] } };
+}
+function setE() {
+  const charge = { name: 'Eセット', qty: 1, unit: prices['Eセット'] };
+  return ['チャーシュー丼', '餃子'].map(name => ({ name, qty: 1, served: 0, note: 'Eセット', charge }));
 }
 function meal() {
   return [food('博多油そば'), food('生卵', 1, '博多油そばのトッピング'),
-    food('チャーシュー丼', 1, 'Eセット'), food('餃子', 1, 'Eセット'), food('生ビール')];
+    ...setE(), food('生ビール')];
 }
 function sampleOrders(party) {
   const tickets = [];
@@ -37,7 +45,7 @@ function sampleOrders(party) {
   for (const [index, key] of seats.entries()) {
     if (party && key === '3A') {
       groupBill = add('3番卓・4人', seatGroups[1][1],
-        [food('博多油そば', 4), food('生ビール', 2), food('チャーシュー丼', 1, 'Eセット'), food('餃子', 1, 'Eセット')],
+        [food('博多油そば', 4), food('生ビール', 2), ...setE()],
         'dine', null, '代表QR・4人分を1枚に表示');
     } else if (!(party && key[0] === '3')) {
       const menu = [
@@ -57,154 +65,248 @@ function sampleOrders(party) {
 }
 const remaining = o => o.items.reduce((n, i) => n + i.qty - i.served, 0);
 const total = o => o.items.reduce((n, i) => n + i.qty, 0);
-function phase(o) {
-  if (remaining(o) || (o.source !== 'dine' && !o.handed)) return 'work';
+const clock = o => '12:' + String(Math.floor((o.id - 1) / 2)).padStart(2, '0');
+const serial = o => '#' + String(o.id).padStart(2, '0');
+const needsService = o => remaining(o) > 0 || (o.source !== 'dine' && !o.handed);
+const sameBill = o => orders.filter(ticket => ticket.bill === o.bill);
+const charges = o => Array.from(new Set(o.items.map(item => item.charge)));
+const billTotal = o => sameBill(o).reduce((sum, ticket) =>
+  sum + charges(ticket).reduce((subtotal, item) => subtotal + item.qty * item.unit, 0), 0);
+
+// Service is tracked per ticket; a group with add-ons enters checkout as a single bill.
+function billPhase(o) {
+  if (sameBill(o).some(needsService)) return 'work';
   return o.bill.paid ? 'done' : 'wait';
 }
-const clock = o => '12:' + String(Math.floor((o.id - 1) / 2)).padStart(2, '0');
-const currentOrders = () => orders.filter(o => phase(o) === tab);
-const pageSize = () => compact.matches ? 8 : 18;
-function focusOrder(o, open = true) {
-  if (!o) return;
-  selected = o.id;
-  tab = phase(o);
-  page = Math.floor(currentOrders().indexOf(o) / pageSize());
-  popup = open && compact.matches;
+function entries(kind) {
+  if (kind === 'work') return orders.filter(needsService);
+  return orders.filter(o => sameBill(o)[0] === o && billPhase(o) === kind);
 }
 function reset() {
-  orders = sampleOrders(byId('scenario').value === 'party');
-  focusOrder(orders[0], false);
+  const scenario = byId('scenario').value;
+  orders = sampleOrders(scenario !== 'full');
+  if (scenario === 'checkout') {
+    // A quiet moment after the lunch rush, with one shared bill including a later drink.
+    orders = orders.filter(o => [1, 2, 3, 4, 7, 15].includes(o.id));
+    for (const o of orders.filter(o => [2, 4, 15].includes(o.id))) {
+      o.items.forEach(i => { i.served = i.qty; });
+    }
+  }
+  pages = { work: 0, wait: 0, done: 0 };
+  selected = null;
+  if (byId('detail').open) byId('detail').close();
   render();
 }
 function renderSeats() {
   byId('seats').innerHTML = seatGroups.map(([name, seats]) =>
     '<div class="seatgroup"><small>' + name + '</small><div class="seats">' +
     seats.map(key => {
-      const tickets = orders.filter(o => o.seats.includes(key) && phase(o) !== 'done');
-      const status = tickets.some(o => phase(o) === 'work') ? 'work' : tickets.length ? 'wait' : 'clear';
+      const tickets = orders.filter(o => o.seats.includes(key) && billPhase(o) !== 'done');
+      const status = tickets.some(o => billPhase(o) === 'work') ? 'work' : tickets.length ? 'wait' : 'clear';
       const active = tickets.some(o => o.id === selected);
       return '<button data-seat="' + key + '" aria-label="' + seatName(key) + ' ' +
         ({work:'対応中', wait:'会計待ち', clear:'空き'})[status] + '" aria-current="' + active +
         '" class="seat ' + status + '"' + (tickets.length ? '' : ' disabled') + '>' + key[1] + '</button>';
     }).join('') + '</div></div>').join('');
   byId('channels').innerHTML = [['take','テイクアウト'],['rocket','Rocket Now']].map(([source, name]) => {
-    const count = orders.filter(o => o.source === source && phase(o) !== 'done').length;
+    const count = orders.filter(o => o.source === source && billPhase(o) !== 'done').length;
     return '<button class="channel" data-source="' + source + '"' + (count ? '' : ' disabled') +
       '><small>' + name + '</small><b>' + count + '件</b></button>';
   }).join('') + '<div class="channel off"><small>Uber Eats</small><b>準備中</b></div>';
 }
-function renderQueue() {
-  byId('tabs').innerHTML = Object.entries(labels).map(([key, label]) =>
-    '<button data-tab="' + key + '" aria-pressed="' + (tab === key) + '">' +
-    label + ' ' + orders.filter(o => phase(o) === key).length + '</button>').join('');
-  const group = currentOrders();
-  const size = pageSize();
-  const pages = Math.max(1, Math.ceil(group.length / size));
-  page = Math.min(page, pages - 1);
-  byId('grid').innerHTML = group.slice(page * size, (page + 1) * size).map(o => {
-    const outstanding = o.items.filter(i => i.served < i.qty);
-    const preview = outstanding.map(i => {
+function panelLayout(kind, count) {
+  const rows = compact.matches ? 4 : 6;
+  let columns = compact.matches ? 2 : 3;
+  if (mode === 'split') columns = compact.matches ? 1 : (count > 12 ? 3 : 2);
+  return { rows, columns, size: rows * columns };
+}
+function card(o, kind) {
+  let contents;
+  if (kind === 'work') {
+    const items = o.items.filter(i => i.served < i.qty);
+    const names = items.map(i => {
       const qty = i.qty - i.served;
       const modifier = ['ネギ抜き', '大盛'].includes(i.note) ? '（' + i.note + '）' : '';
       return i.name + modifier + (qty > 1 ? '×' + qty : '');
     }).join('・');
-    const state = outstanding.length ? '残 ' + remaining(o) : phase(o) === 'work' ? '受渡待ち' : labels[phase(o)];
-    return '<button class="ticket ' + (o.source === 'rocket' ? 'delivery' : o.source) +
-      '" data-order="' + o.id + '" aria-current="' + (o.id === selected) + '"><span class="t-line"><time>' +
-      clock(o) + '　#' + String(o.id).padStart(2,'0') + '</time><span class="count">' +
-      (o.bill.requested && !o.bill.paid ? '会計呼出・' : '') + state + '</span></span><strong>' +
-      o.title + '</strong><span class="items">' + (preview || (o.source === 'dine' ? '全品提供済み' : o.handed ? '受渡済み' : '全品準備済み')) +
-      '</span></button>';
-  }).join('') || '<p class="empty">' + labels[tab] + 'の伝票はありません</p>';
-  byId('pages').innerHTML = pages === 1 ? '' :
-    '<button data-page="-1"' + (page ? '' : ' disabled') + '>前へ</button><span>' + (page + 1) + ' / ' + pages +
-    '</span><button data-page="1"' + (page + 1 < pages ? '' : ' disabled') + '>次へ</button>';
+    const status = items.length ? '残 ' + remaining(o) : '受渡待ち';
+    contents = '<span class="t-line"><time>' + clock(o) + ' ' + serial(o) + '</time><b class="count">' +
+      status + '</b></span><strong>' + o.title + '</strong><span class="items">' +
+      (names || '全品準備済み') + '</span>';
+  } else {
+    const tickets = sameBill(o);
+    contents = '<span class="t-line"><time>' + clock(o) + ' ' + serial(o) + '</time></span><strong>' +
+      o.title + '</strong><b class="amount">' + yen(billTotal(o)) + '</b>' +
+      (tickets.length > 1 ? '<span class="add-on">追加注文込み</span>' : '');
+  }
+  const tags = (o.bill.requested && !o.bill.paid ? '会計呼出' : '') ||
+    (kind === 'work' && o.bill.paid ? '支払済' : '');
+  return '<button type="button" class="ticket ' + (o.source === 'rocket' ? 'delivery' : o.source) +
+    '" data-order="' + o.id + '" data-kind="' + kind + '">' + contents +
+    (tags ? '<small class="card-flag">' + tags + '</small>' : '') + '</button>';
 }
-function renderDetail() {
-  const el = byId('detail');
-  const o = orders.find(x => x.id === selected);
-  el.classList.toggle('pop', popup && !!o);
-  if (!o) { el.innerHTML = '<p class="notice">伝票を選ぶと商品が表示されます</p>'; return; }
-  const dine = o.source === 'dine';
-  const ready = dine ? '提供' : '準備';
+function panel(kind) {
+  const group = entries(kind);
+  const { rows, columns, size } = panelLayout(kind, group.length);
+  const count = Math.max(1, Math.ceil(group.length / size));
+  pages[kind] = Math.min(pages[kind], count - 1);
+  const index = pages[kind];
+  const subtotal = kind === 'wait' ? '<div class="panel-total"><small>未会計合計</small><b>' +
+    yen(group.reduce((sum, o) => sum + billTotal(o), 0)) + '</b></div>' : '';
+  const pager = count > 1 ? '<div class="pages"><button data-page="-1" data-kind="' + kind + '"' +
+    (index === 0 ? ' disabled' : '') + '>前へ</button><span>' + (index + 1) + ' / ' + count +
+    '</span><button data-page="1" data-kind="' + kind + '"' + (index + 1 === count ? ' disabled' : '') +
+    '>次へ</button></div>' : '';
+  const tickets = group.slice(index * size, (index + 1) * size).map(o => card(o, kind)).join('');
+  const empty = { work:'提供待ちの注文はありません', wait:'会計待ちはありません', done:'完了した会計はありません' };
+  return '<section class="lane lane-' + kind + '" aria-label="' + labels[kind] + '"><div class="lane-head"><h2>' +
+    labels[kind] + ' <small>' + group.length + '件</small></h2>' + subtotal +
+    '</div><div class="ticket-grid" style="--cols:' + columns + ';--rows:' + rows + '">' +
+    (tickets || '<p class="empty">' + empty[kind] + '</p>') + '</div>' + pager + '</section>';
+}
+function renderBoard() {
+  for (const button of document.querySelectorAll('[data-mode]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
+  }
+  byId('board').classList.toggle('split', mode === 'split');
+  byId('board').innerHTML = mode === 'split' ? panel('work') + panel('wait') : panel(mode);
+}
+function receipt(o) {
+  return sameBill(o).map(ticket => {
+    const lines = charges(ticket).map(i => '<li><div><b>' + i.name + '</b><small>' + yen(i.unit) +
+      ' × ' + i.qty + '</small>' + (i.name === 'Eセット' ? '<small>チャーシュー丼・餃子</small>' : '') +
+      '</div><strong>' + yen(i.unit * i.qty) + '</strong></li>').join('');
+    return '<section class="receipt-order"><div class="receipt-heading"><b>' + serial(ticket) + '　' +
+      clock(ticket) + ' 受付</b><button data-service="' + ticket.id + '">提供内訳</button></div><ul>' +
+      lines + '</ul></section>';
+  }).join('');
+}
+function serviceItems(o) {
+  const verb = o.source === 'dine' ? '提供' : '準備';
   const left = remaining(o);
   const done = total(o) - left;
   const list = o.items.map((i, index) => {
     const complete = i.served === i.qty;
+    const hint = [i.note, i.qty > 1 ? verb + ' ' + i.served + ' / ' + i.qty : ''].filter(Boolean).join(' ・ ');
     return '<div class="line"><button data-item="' + index + '" class="food' + (complete ? ' done' : '') + '"' +
       (complete ? ' disabled' : '') + '><span class="qtynote"><b>' + i.name +
       (i.qty > 1 ? ' ×' + i.qty : '') + '</b><span class="remaining">' +
-      (complete ? '✓ ' + ready + '済' : '残 ' + (i.qty - i.served)) + '</span></span>' +
-      (i.note || i.qty > 1 ? '<span class="hint">' + [i.note, i.qty > 1 ? ready + ' ' + i.served + ' / ' + i.qty : ''].filter(Boolean).join(' ・ ') + '</span>' : '') +
+      (complete ? '✓ ' + verb + '済' : '残 ' + (i.qty - i.served)) + '</span></span>' +
+      (hint ? '<span class="hint">' + hint + '</span>' : '') +
       '</button><button class="undo" data-undo="' + index + '" aria-label="' + i.name + 'を1点戻す"' +
       (i.served ? '' : ' disabled') + '>戻す</button></div>';
   }).join('');
-  let controls = '';
-  if (!o.bill.paid) {
-    if (dine && !o.bill.requested) controls += '<button data-act="request">客の会計呼出</button>';
-    controls += '<button class="primary" data-act="pay">レジ会計を確定</button>';
-  }
-  if (!dine && !o.handed) controls += '<button class="primary" data-act="hand"' + (left ? ' disabled' : '') + '>受け渡した</button>';
-  const payment = o.bill.paid ? '会計済' : o.bill.requested ? 'お客様が会計を希望' : '未会計';
-  el.innerHTML = '<div class="dt-meta"><button type="button" class="back-to-orders" data-act="close">注文一覧へ戻る</button>' +
-    '<b>注文 #' + String(o.id).padStart(2,'0') + '</b><time>' + clock(o) +
-    ' 受付</time></div><div class="dt-top"><h2>' + o.title + '</h2></div>' +
-    (o.note ? '<p class="desc">' + o.note + '</p>' : '') +
-    '<div class="qtynote"><b>' + (left ? '未' + ready + ' ' + left + '点' : '全品' + ready + '済') +
+  return '<div class="qtynote"><b>' + (left ? '未' + verb + ' ' + left + '点' : '全品' + verb + '済') +
     '</b><span>' + done + ' / ' + total(o) + ' 点</span></div><div class="progress"><i style="width:' +
-    (done * 100 / total(o)) + '%"></i></div><p class="helper">商品名をタップすると1点' + ready + '済み</p><div class="detail-list">' +
-    list + '</div><div class="payment"><p class="paystatus">' + payment + (o.handed ? ' ・ 受渡済み' : '') +
-    '</p><div class="actionbar">' + controls + '</div></div>';
+    (done * 100 / total(o)) + '%"></i></div><p class="helper">商品名をタップすると1点' + verb +
+    '済み</p><div class="detail-list">' + list + '</div>';
 }
-function render() { renderSeats(); renderQueue(); renderDetail(); }
-function selectFirstMatching(matches) {
-  const active = matches.filter(o => phase(o) !== 'done');
-  const index = active.findIndex(o => o.id === selected);
-  focusOrder(active[(index + 1) % active.length]);
+function renderDetail() {
+  const o = orders.find(ticket => ticket.id === selected);
+  if (!o) return;
+  const checkout = detailView === 'bill';
+  const bill = sameBill(o);
+  const title = checkout ? bill[0].title : o.title;
+  const money = yen(billTotal(o));
+  const paid = o.bill.paid;
+  const status = paid ? '支払済' : o.bill.requested ? 'お客様が会計を希望' : '未会計';
+  const amount = '<div class="bill-total"><b>' + (paid ? 'お支払い済み' : 'お支払い額') +
+    '</b><strong>' + money + '</strong></div>';
+  let actions = '';
+  if (checkout) {
+    if (!paid) actions = '<button class="primary" data-act="pay">' + money + ' の会計を確定</button>';
+  } else {
+    if (o.source !== 'dine' && !o.handed) actions += '<button class="primary" data-act="hand"' +
+      (remaining(o) ? ' disabled' : '') + '>受け渡した</button>';
+    actions += '<button data-act="bill">会計明細 ' + money + '</button>';
+    if (o.source === 'dine' && !paid && !o.bill.requested) actions += '<button data-act="request">客の会計呼出</button>';
+  }
+  const body = checkout ? amount + receipt(o) : serviceItems(o);
+  byId('detail').innerHTML = '<div class="detail-nav"><button type="button" class="back-to-orders" data-act="close">注文一覧へ戻る</button>' +
+    '<b>' + (checkout ? '会計明細' : '注文 ' + serial(o)) + '</b></div><div class="detail-body"><h2 id="detail-title">' +
+    title + '</h2>' + (o.note && !checkout ? '<p class="desc">' + o.note + '</p>' : '') + body +
+    '</div><div class="payment"><p class="paystatus">' + status +
+    (checkout && bill.some(needsService) ? ' ・ 未提供／受渡待ちあり' : '') +
+    '</p><div class="actionbar">' + actions + '</div></div>';
 }
+function render() {
+  renderSeats();
+  renderBoard();
+  if (byId('detail').open) renderDetail();
+}
+function openOrder(o, view) {
+  selected = o.id;
+  detailView = view;
+  originOrder = o.id;
+  renderDetail();
+  byId('detail').showModal();
+  byId('detail').querySelector('.back-to-orders').focus({ preventScroll: true });
+}
+function closeDetail() {
+  byId('detail').close();
+  selected = null;
+  render();
+  document.querySelector('[data-order="' + originOrder + '"]')?.focus({ preventScroll: true });
+}
+function showForSource(matches) {
+  const active = matches.filter(o => billPhase(o) !== 'done');
+  const ticket = active.find(needsService) || active[0];
+  if (ticket) openOrder(ticket, needsService(ticket) ? 'service' : 'bill');
+}
+
 document.addEventListener('click', event => {
   const target = event.target.closest('button');
   if (!target || target.disabled) return;
   const data = target.dataset;
-  const o = orders.find(x => x.id === selected);
   if (target.id === 'reset') { reset(); return; }
-  if (data.tab) {
-    tab = data.tab; page = 0; selected = currentOrders()[0]?.id ?? null; popup = false;
-  } else if (data.seat) {
-    selectFirstMatching(orders.filter(x => x.seats.includes(data.seat)));
-  } else if (data.source) {
-    selectFirstMatching(orders.filter(x => x.source === data.source));
-  } else if (data.order) {
-    focusOrder(orders.find(x => x.id === Number(data.order)));
-  } else if (data.page) {
-    page += Number(data.page);
-    selected = currentOrders()[page * pageSize()]?.id ?? null;
-  } else if (data.act === 'close') {
-    popup = false;
-  } else if (o) {
-    if (data.item !== undefined || data.undo !== undefined) {
-      const item = o.items[Number(data.item ?? data.undo)];
-      item.served = Math.max(0, Math.min(item.qty, item.served + (data.undo !== undefined ? -1 : 1)));
-      if (remaining(o)) o.handed = false;
-      byId('feedback').textContent = item.name + ' 残り' + (item.qty - item.served) + '点';
-    } else if (data.act === 'request') {
-      o.bill.requested = true;
-    } else if (data.act === 'pay') {
-      o.bill.paid = true;
-    } else if (data.act === 'hand' && !remaining(o)) {
-      o.handed = true;
-    }
-    // Keep the work queue on screen when a ticket leaves it.
-    if (phase(o) !== tab) {
-      selected = currentOrders()[0]?.id ?? null;
-      popup = false;
-    }
+  if (data.mode) {
+    mode = data.mode;
+    renderBoard();
+    return;
+  }
+  if (data.page) {
+    pages[data.kind] += Number(data.page);
+    renderBoard();
+    return;
+  }
+  if (data.seat) { showForSource(orders.filter(o => o.seats.includes(data.seat))); return; }
+  if (data.source) { showForSource(orders.filter(o => o.source === data.source)); return; }
+  if (data.order) {
+    openOrder(orders.find(o => o.id === Number(data.order)), data.kind === 'work' ? 'service' : 'bill');
+    return;
+  }
+  if (data.act === 'close') { closeDetail(); return; }
+  const o = orders.find(ticket => ticket.id === selected);
+  if (!o) return;
+  const wasWorking = needsService(o);
+  if (data.service) {
+    selected = Number(data.service);
+    detailView = 'service';
+  } else if (data.act === 'bill') {
+    detailView = 'bill';
+  } else if (data.item !== undefined || data.undo !== undefined) {
+    const item = o.items[Number(data.item ?? data.undo)];
+    const delta = data.undo !== undefined ? -1 : 1;
+    item.served = Math.max(0, Math.min(item.qty, item.served + delta));
+    if (remaining(o)) o.handed = false;
+    byId('feedback').textContent = item.name + ' 残り' + (item.qty - item.served) + '点';
+  } else if (data.act === 'request') {
+    o.bill.requested = true;
+  } else if (data.act === 'hand' && !remaining(o)) {
+    o.handed = true;
+  } else if (data.act === 'pay' && !o.bill.paid) {
+    o.bill.paid = true;
+    byId('feedback').textContent = sameBill(o)[0].title + 'の会計を確定しました';
+    closeDetail();
+    return;
+  }
+  if (wasWorking && !needsService(o)) {
+    closeDetail();
+    return;
   }
   render();
-  if (data.act === 'close') {
-    byId('grid').querySelector('[aria-current="true"]')?.focus({ preventScroll: true });
-  }
 });
+byId('detail').addEventListener('cancel', event => { event.preventDefault(); closeDetail(); });
 byId('scenario').addEventListener('change', reset);
-compact.addEventListener('change', () => { page = 0; popup = false; render(); });
+compact.addEventListener('change', renderBoard);
 reset();
