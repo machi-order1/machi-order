@@ -4,7 +4,7 @@
 </main>
 <script src="/daily-check.js"></script>
 <script>
-const BASE='https://tejglrlkaqolbghoagqj.supabase.co/functions/v1/',STORE_ID=[1,2].includes(Number(new URLSearchParams(location.search).get('store_id')))?Number(new URLSearchParams(location.search).get('store_id')):1,$=x=>document.getElementById(x);
+const BASE='https://tejglrlkaqolbghoagqj.supabase.co/functions/v1/',STORE_ID=[1,2].includes(Number(new URLSearchParams(location.search).get('store_id')))?Number(new URLSearchParams(location.search).get('store_id')):(window.MACHI_STORE_ID||1),$=x=>document.getElementById(x);
 $('tok').hidden=true;document.querySelector('button[onclick="save()"]').hidden=true;
 function accessToken(){return localStorage.machi_access_token||localStorage.mo_staff_token||localStorage.access_token||localStorage.sb_access_token||''}
 function save(){const value=$('tok').value.trim();if(value){localStorage.machi_access_token=value;localStorage.mo_staff_token=value}load()}

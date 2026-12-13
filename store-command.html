@@ -123,7 +123,7 @@
    cycle=next;dirty=false;error.textContent='';
    el('cycle').setAttribute('aria-pressed',String(cycle));
    el('once').setAttribute('aria-pressed',String(!cycle));
-   el('hint').textContent=cycle?'2〜30個。保存すると今日から順番に表示します。個数を変えると今日の言葉も変わることがあります。「今日だけ」の設定が優先されます。':'この店舗で今日だけ表示します。空欄で保存すると日替わりに戻ります。';
+   el('hint').textContent=cycle?'2〜30個。保存した一覧から毎日ひとつ表示します。個数を変えると今日の言葉も変わることがあります。「今日だけ」の設定が優先されます。':'この店舗で今日だけ表示します。空欄で保存すると日替わりに戻ります。';
    save.textContent=cycle?'日替わり一覧を保存':'今日の設定を保存';
    rows(cycle?rotation():[state.message||'']);
    panel.querySelector('section').scrollTop=0;
