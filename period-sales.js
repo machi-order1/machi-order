@@ -25,8 +25,16 @@
     return rows.reduce((acc, r) => acc + Number(r.total), 0);
   }
 
+  function ticketAmountPending(report) {
+    return report.ticket_amount == null && (report.ticket_cases > 0 || report.ticket_bowls > 0);
+  }
+  function reportedTotal(reports) {
+    const known = money(rollup(reports));
+    return reports.some(ticketAmountPending) ? known + '＋券額未確認' : known;
+  }
+
   // Both the reporting form and the POS summary use the same reported amounts.
-  window.MachiPeriodSales = { rpc, rollup, money };
+  window.MachiPeriodSales = { rpc, rollup, money, reportedTotal, ticketAmountPending };
   if (!$('periods')) return;
   const params = new URLSearchParams(location.search);
   const today = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Tokyo', year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
@@ -35,6 +43,10 @@
   let period = periods(store).includes(params.get('period')) ? params.get('period') : 'lunch';
   let reports = [], reporter = '', dirty = false, busy = false, seq = 0;
   const fields = ['reporter','guests','cash','paypay','takeout','uber','rocket','envelope','note'];
+  const ticketFields = ['ticket_amount','ticket_cases','ticket_bowls'];
+  function ticketsFromForm() {
+    return Object.fromEntries(ticketFields.map(f => [f, store === 2 && $(f).value !== '' ? Number($(f).value) : null]));
+  }
   const current = () => reports.find(r => r.period === period);
   const num = id => Number($(id).value || 0);
   function say(message, error = false) {
@@ -45,7 +57,9 @@
   function updateTotals() {
     const tenderComplete = $('cash').value !== '' && $('paypay').value !== '';
     const diff = num('envelope') - num('cash');
-    $('total').textContent = tenderComplete ? money(num('cash') + num('paypay') + num('uber') + num('rocket')) : '—';
+    const tickets = ticketsFromForm();
+    const total = num('cash') + num('paypay') + num('uber') + num('rocket') + (tickets.ticket_amount ?? 0);
+    $('total').textContent = tenderComplete ? reportedTotal([{ total, ...tickets }]) : '—';
     const counted = $('envelope').value !== '' && $('cash').value !== '';
     $('difference').textContent = counted ? (diff > 0 ? '+' : '') + money(diff) : '—';
     $('difference').classList.toggle('attention', counted && diff !== 0);
@@ -79,7 +93,10 @@
     $('save').textContent = row ? '報告の訂正を保存' : 'この時間帯の報告を保存';
     $('uber-label').hidden = store === 1;
     $('uber').disabled = store === 1;
-    for (const f of fields) $(f).value = row?.[f] ?? (f === 'reporter' ? reporter : '');
+    $('ticket-entry').hidden = store !== 2;
+    $('ticket-entry').open = store === 2 && ticketFields.some(f => row?.[f] > 0);
+    for (const f of ticketFields) $(f).disabled = store !== 2;
+    for (const f of [...fields, ...ticketFields]) $(f).value = row?.[f] ?? (f === 'reporter' ? reporter : '');
     dirty = false;
     $('reload').hidden = true;
     updateTotals();
@@ -89,11 +106,11 @@
       const r = reports.find(entry => entry.period === code);
       const b = document.createElement('button'), title = document.createElement('span'), price = document.createElement('strong');
       title.textContent = names[code] + (r ? '　' + r.reporter : '');
-      price.textContent = r ? money(r.total) : '未報告';
+      price.textContent = r ? reportedTotal([r]) : '未報告';
       b.append(title, price); b.type = 'button'; b.onclick = () => { if (choosePeriod(code)) $('heading').scrollIntoView({block:'start'}); };
       return b;
     }));
-    $('day-total').textContent = reports.length ? money(rollup(reports)) : '未報告';
+    $('day-total').textContent = reports.length ? reportedTotal(reports) : '未報告';
   }
   function choosePeriod(code) {
     if (busy || $('form').hidden) return false;
@@ -130,6 +147,7 @@
     e.preventDefault();
     if (busy || $('form').hidden) return;
     const entry = Object.fromEntries(fields.map(f => [f, f === 'reporter' || f === 'note' ? $(f).value.trim() : num(f)]));
+    Object.assign(entry,ticketsFromForm());
     entry.guests = $('guests').value === '' ? null : num('guests');
     if (!entry.reporter) { $('reporter').focus(); say('担当者を入力してください', true); return; }
     busy = true; $('fields').disabled = true; $('day').disabled = true; $('store').disabled = true; $('reload').hidden = true;
@@ -137,7 +155,7 @@
     try {
       const saved = await rpc('save_period_sales', {p_store:store,p_day:day,p_period:period,p_revision:current()?.revision || 0,p_entry:entry});
       reports = [...reports.filter(r => r.period !== period), saved];
-      showPeriod(); say(names[period] + 'の売上 ' + money(saved.total) + ' を保存しました');
+      showPeriod(); say(names[period] + 'の売上 ' + reportedTotal([saved]) + ' を保存しました');
       await loadAfterSave();
     } catch (err) {
       say(err.message, true); $('reload').hidden = false;
