@@ -148,7 +148,7 @@ $("compose").onsubmit=async e=>{
   busy=true;$("send").disabled=$("room").disabled=$("store").disabled=true;
   try{
     if(preview)exampleThread().push({id:Date.now(),body,mine:true,created_at:new Date().toISOString(),reads:0});
-    else{const result=await call("send",{peer:$("room").value||null,body,nonce});tell(result.notification_warning?"送信しました。一部の端末への通知に失敗しました。":"送信しました。");}
+    else{const result=await call("send",{peer:$("room").value||null,body,nonce});tell(result.notification_warning?"送信しました。一部の端末への通知に失敗しました。":result.unregistered_device?"送信しました。端末通知が未登録の相手にはアプリ内で届きます。":"送信しました。");}
     $("body").value="";nonceKey="";followNext=true;await refresh();
   }catch(e){tell(e.message);}finally{busy=false;$("send").disabled=$("room").disabled=$("store").disabled=false;}
 };

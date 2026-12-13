@@ -1,0 +1,3 @@
+# pg_cron uses a short-lived single-use dispatch ticket, verified by claim_shift_push.
+[functions.shift-notice-dispatch]
+verify_jwt = false

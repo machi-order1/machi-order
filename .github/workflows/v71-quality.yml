@@ -37,6 +37,8 @@ jobs:
         run: node scripts/test-filing-readiness.cjs && node --check filing-readiness.js
       - name: Check accounting source viewer syntax
         run: node --check journal-sources.js && node --experimental-strip-types --check supabase/functions/accounting-sources-api/index.ts
+      - name: Check store safe and staff notice settings
+        run: node tests/store-safe-notices.mjs
       - name: Check cash reconciliation labels
         run: node scripts/test-cash-reconciliation.cjs
       - name: Check settlement CSV and API syntax

@@ -168,7 +168,7 @@
   el('store-name').textContent = storeName;
   document.title = storeName + ' 営業前チェック｜博多油そば151';
   el('login-link').href = '/login.html?next=' + encodeURIComponent('/opening-check.html?store_id=' + storeId);
-  document.querySelectorAll('.back, .actions a').forEach(a => { a.href = a.pathname + '?store_id=' + storeId; });
+  document.querySelectorAll('.back, .actions a').forEach(a => { a.href = a.pathname + '?store_id=' + storeId + a.hash; });
   el('refresh').addEventListener('click', run);
   el('paypay-test').addEventListener('click', () => finishManual('paypay'));
   el('sound-test').addEventListener('click', testSound);
