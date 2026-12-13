@@ -4,6 +4,8 @@ function groupAdminProducts(categories, products) {
   const sectionOrder = ['博多油そば系', 'えび塩油そば系', '油そば（その他）', 'セット', 'ご飯もの', '単品・おつまみ', 'アルコール', 'ソフトドリンク'];
   const sections = new Map();
   for (const product of products) {
+    // Unpriced, non-menu entries can be ingredients of a set (e.g. its serving of rice).
+    if (product.customer_visible === false && product.base_price === 0) continue;
     const category = categoryNames.get(Number(product.category_id)) || 'その他';
     const name = product.name.normalize('NFKC').trim();
     let section = category, rank = 0;
