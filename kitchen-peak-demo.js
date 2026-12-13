@@ -146,8 +146,9 @@ function renderDetail() {
   }
   if (!dine && !o.handed) controls += '<button class="primary" data-act="hand"' + (left ? ' disabled' : '') + '>受け渡した</button>';
   const payment = o.bill.paid ? '会計済' : o.bill.requested ? 'お客様が会計を希望' : '未会計';
-  el.innerHTML = '<div class="dt-meta"><b>注文 #' + String(o.id).padStart(2,'0') + '</b><time>' + clock(o) +
-    ' 受付</time></div><div class="dt-top"><h2>' + o.title + '</h2><button data-act="close">一覧へ</button></div>' +
+  el.innerHTML = '<div class="dt-meta"><button type="button" class="back-to-orders" data-act="close">注文一覧へ戻る</button>' +
+    '<b>注文 #' + String(o.id).padStart(2,'0') + '</b><time>' + clock(o) +
+    ' 受付</time></div><div class="dt-top"><h2>' + o.title + '</h2></div>' +
     (o.note ? '<p class="desc">' + o.note + '</p>' : '') +
     '<div class="qtynote"><b>' + (left ? '未' + ready + ' ' + left + '点' : '全品' + ready + '済') +
     '</b><span>' + done + ' / ' + total(o) + ' 点</span></div><div class="progress"><i style="width:' +
@@ -200,6 +201,9 @@ document.addEventListener('click', event => {
     }
   }
   render();
+  if (data.act === 'close') {
+    byId('grid').querySelector('[aria-current="true"]')?.focus({ preventScroll: true });
+  }
 });
 byId('scenario').addEventListener('change', reset);
 compact.addEventListener('change', () => { page = 0; popup = false; render(); });
