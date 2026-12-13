@@ -47,6 +47,42 @@
     }
     return Object.entries(labels).filter(([k]) => totals.has(k)).map(([k,label]) => label+' '+yen(totals.get(k))).join(' ／ ');
   }
+  async function showReferences(container, store, records, annual) {
+    try {
+      const refs = await window.MachiPeriodSales.rpc('read_sales_book_references', {
+        p_store:Number(store), p_from:records[0].day, p_to:records[records.length-1].day
+      });
+      if (!container.isConnected) return;
+      for (const ref of refs) {
+        const d = ref.detail;
+        if (ref.kind === 'monthly_difference') {
+          container.append(node('h3',ref.label));
+          container.append(node('p','原表の月計 '+amount(d.recorded)+' ／ 日別の合計 '+amount(d.daily)+' ／ 差額 '+amount(d.daily-d.recorded)));
+          container.append(node('p',d.note));
+        } else if (ref.kind === 'statement' && annual) {
+          const details = node('details');
+          details.append(node('summary',ref.label+'と売上表を照合する'));
+          details.append(node('p',d.note));
+          const comparison = tableAt(details,['月','売上表（日別合計）','損益計算書の売上','差額（日別−損益）']);
+          for (const item of d.comparison) {
+            const statement = item.has_inputs ? amount(item.statement) : '売上内訳が空欄';
+            const diff = item.has_inputs && item.daily != null && item.statement != null ? amount(item.daily-item.statement) : '—';
+            row(comparison,[item.month,amount(item.daily),statement,diff]);
+          }
+          const source = node('details');
+          source.append(node('summary','原表の全科目・月別金額'));
+          const table = tableAt(source,['科目',...d.headers]);
+          for (const item of d.rows) row(table,[item.label,...item.amounts.map(value=>value==null?'—':yen(value))]);
+          details.append(source);
+          container.append(details);
+        }
+      }
+    } catch (error) {
+      if (container.isConnected && error.status !== 403) {
+        container.append(node('p','照合資料を読み込めませんでした。再表示してください。'));
+      }
+    }
+  }
   function show(parent, records, {annual = false, combined = null} = {}) {
     parent.replaceChildren();
     parent.hidden = !records.length;
@@ -58,6 +94,9 @@
     for (const r of records.filter(r=>r.pending)) {
       parent.append(node('p',r.day+' 要確認　日合計 '+amount(r.reported)+' ／ 内訳合計 '+amount(r.breakdown)+'（集計保留）'));
     }
+    const references = node('div');
+    parent.append(references);
+    void showReferences(references, document.getElementById('store').value, records, annual);
     const detail = node('details');
     detail.open = annual || records.length === 1;
     detail.append(node('summary',annual ? '月別の売上・支出' : '日ごとの売上・支出'));
@@ -78,7 +117,7 @@
     for (const [category,value] of categories) breakdown.append(node('p',category+'　'+yen(value)));
     parent.append(breakdown);
     if (!annual && records.length === 1) {
-      const names = {lunch:'昼',dinner:'夜',day:'時間帯未区分'};
+      const names = {lunch:'昼',idle:'アイドル',dinner:'夜',day:'時間帯未区分'};
       for (const [slot,values] of Object.entries(records[0].slots)) {
         const description = cashSummary([{slots:{[slot]:values}}]);
         const parts = [description, values.takeout==null?'':'うちテイクアウト '+yen(values.takeout), values.guests==null?'':values.guests+'人'].filter(Boolean);
