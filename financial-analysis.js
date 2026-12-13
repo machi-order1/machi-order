@@ -190,14 +190,23 @@
     result.append(element('p', 'muted small', '同月の2年分を単純に延長した参考シナリオです。価格変更や営業日数、販促は織り込んでいません。'))
     box.append(result)
   }
-  function render(data) {
+  function render(data, book) {
     report = data; const x = data.selected
     $('content').hidden = false
     $('export-section').hidden = !data.can_edit; $('expense-section').hidden = !data.can_edit
     $('headline').textContent = data.year + '年の売上'
-    $('sales').textContent = hasData(x) ? yen(x.sales) : '記録なし'
+    const imported = book.filter(r=>r.sales!=null || r.pending);
+    const bookSales = window.MachiSalesBook.sum(imported,r=>r.sales);
+    const posOverlap = window.MachiSalesBook.sum(imported,r=>r.pos_sales) || 0;
+    const combined = Number(x.sales || 0) - posOverlap + (bookSales || 0);
+    $('sales').textContent = bookSales!=null || hasData(x) ? yen(combined) : '記録なし';
+    $('sales-basis').textContent = imported.length ? '移行売上＋対象日以外のPOS売上（税込）。要確認日は集計保留。' : '会計済みの売上（税込）';
+    window.MachiSalesBook.show($('book-history'),book,{annual:true});
     $('summary-pills').replaceChildren(pill('前年同期間比', data.yoy_sales_percent === null ? '比較データなし' : `${data.yoy_sales_percent > 0 ? '+' : ''}${data.yoy_sales_percent}%`), pill('参考利益', hasData(x) ? yen(x.estimated_profit) : '—'))
-    $('no-data').hidden = hasData(x)
+    $('no-data').hidden = hasData(x) || book.length > 0;
+    if (book.length) {
+      $('summary-pills').replaceChildren(pill('利益','資料照合待ち'));
+    }
     $('metrics').replaceChildren(metric('来店組数', hasData(x) ? x.visit_count + '組' : '—'), metric('1組あたり売上', x.visit_count ? yen(Math.round(x.sales / x.visit_count)) : '—'), metric('注文数', hasData(x) ? x.order_count + '件' : '—'), metric('人件費率', x.sales ? x.labor_ratio + '%' : '—'), metric('経費', hasData(x) ? yen(x.expenses) : '—'), metric('売上のある月', data.months.filter(m => m.order_count > 0).length + 'か月'))
     renderCurrentMonth(data); renderGuidance(data); renderInsights(data); renderYears(data); renderMonths(data)
     const pl = $('pl'); pl.replaceChildren()
@@ -210,19 +219,30 @@
     $('external-link').href = '/external-channel-sales.html?store_id=' + store
     $('daily').href = $('insight-daily').href = $('no-data-daily').href = '/sales-report.html?store_id=' + store
     renderComparison()
+    if (book.length) $('monthly-heading').textContent = data.year+'年のPOS・登録経費の実績';
   }
   async function load() {
     const token = access()
     if (!token) { location.replace('/login.html?next=' + encodeURIComponent(location.pathname + location.search)); return }
     const year = Number($('year').value)
     if (!Number.isInteger(year) || year < 2000 || year > 2100) { $('status').textContent = '年を確認してください'; return }
+    const selectedStore = $('store').value;
+    $('book-history').hidden = true;
     const button = $('go'); button.disabled = true; $('status').className = 'muted'; $('status').textContent = '集計中…'; $('content').hidden = true
     try {
       const response = await fetch(endpoint(), { headers: { Authorization: 'Bearer ' + token } })
       const data = await response.json().catch(() => ({}))
       if (response.status === 401) { location.replace('/login.html?next=' + encodeURIComponent(location.pathname + location.search)); return }
       if (!response.ok) throw Error(data.error || '集計に失敗しました')
-      render(data)
+      let book, archiveError;
+      try { book = await window.MachiSalesBook.read(selectedStore,year+'-01-01',year+'-12-31'); }
+      catch (error) { book = []; archiveError = error; }
+      if ($('store').value!==selectedStore || Number($('year').value)!==year) return;
+      render(data, book)
+      if (archiveError) {
+        $('book-history').hidden = false;
+        $('book-history').textContent = '移行売上を読み込めませんでした。下の集計はPOSの実績です。';
+      }
       $('patterns').textContent = '曜日・月内の動きを集計中…'
       try {
         const patternResponse = await fetch(endpoint({ mode: 'patterns' }), { headers: { Authorization: 'Bearer ' + token } })
@@ -274,3 +294,4 @@
   load()
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {})
 })()
+
