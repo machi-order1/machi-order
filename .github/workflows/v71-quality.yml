@@ -49,6 +49,8 @@ jobs:
         run: node --check campaign-log.js && node --experimental-strip-types --check supabase/functions/campaign-api/index.ts
       - name: Check receipt and invoice OCR suggestions
         run: node --experimental-strip-types scripts/test-receipt-parser.mjs && node --experimental-strip-types scripts/test-invoice-parser.mjs
+      - name: Check product admin menu groups
+        run: node tests/product-admin-groups.mjs
       - name: Check store opening readiness
         run: node tests/opening-check.mjs
       - name: Check kitchen and two-store boundaries
