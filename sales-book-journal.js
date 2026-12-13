@@ -6,7 +6,7 @@
     const section = $('book-journal'), body = $('book-journal-lines');
     section.hidden = true;
     if (!/^\d{4}-\d{2}$/.test(month)) return;
-    $('history-sales').href = '/sales-report.html?'+new URLSearchParams({store_id:store,month});
+    $('journal-month-grid').href = $('history-sales').href = '/sales-report.html?'+new URLSearchParams({store_id:store,month,view:'grid'});
     const [year,m] = month.split('-').map(Number);
     const last = new Date(Date.UTC(year,m,0)).getUTCDate();
     try {
