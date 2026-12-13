@@ -11,20 +11,28 @@
  document.title=name+'｜MACHI ORDER';
  document.querySelector('.eyebrow').textContent='MACHI ORDER · '+name;
  const tips=[
-   'お見送りは笑顔で「またお待ちしてます！」',
    '顔を上げて、笑顔で「いらっしゃいませ！」',
    '挨拶は、お客様より先に。',
    '料理を運ぶ帰りに、客席をひと回り。',
    '挨拶は大きく、食器は静かに。',
    '忙しいときほど、笑顔でひと声。',
-   '手を貸してくれた仲間に「ありがとう」。'
+   '手を貸してくれた仲間に「ありがとう」。',
+   'お見送りは笑顔で「またお待ちしてます！」',
+   'セットを運ぶ前に、割出汁も確認。',
+   '初めての方には、混ぜ方をひと言。',
+   '次のお客様のために、卓上をひと拭き。'
  ];
+ // Count Tokyo calendar days continuously, including across month/year boundaries.
+ function dailyTip(date){
+   const days=(Date.parse(date+'T00:00:00Z')-Date.UTC(2026,11,14))/86400000;
+   return tips[((days % tips.length)+tips.length) % tips.length];
+ }
  const line=document.getElementById('focus-line'), edit=document.getElementById('focus-edit');
  const tokyo=()=>new Date(Date.now()+9*3600000);
  const token=()=>localStorage.machi_access_token||localStorage.mo_staff_token||localStorage.access_token||localStorage.sb_access_token;
  let day='',auth='',seq=0,writing=false,custom='';
  async function refresh(value=null){
-   const now=tokyo(),date=now.toISOString().slice(0,10),key=token(),fallback=tips[now.getUTCDay()];
+   const now=tokyo(),date=now.toISOString().slice(0,10),key=token(),fallback=dailyTip(date);
    if(writing&&value===null)return;
    const turn=++seq;
    if(day!==date||auth!==key){
@@ -48,7 +56,7 @@
    }catch{if(value!==null)alert('保存を確認できませんでした。再読み込みして確認してください。')}
  }
  edit.onclick=async()=>{
-   const input=prompt(name+'の今日の心がけ（26文字まで）\n空欄で曜日の言葉に戻ります。',custom||line.textContent);
+   const input=prompt(name+'の今日の心がけ（26文字まで）\n空欄で日替わりの言葉に戻ります。',custom||line.textContent);
    if(input===null)return;
    const value=input.trim();
    if([...value].length>26){alert('26文字以内にしてください。');return}
