@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>時間帯別日計表｜博多油そば151</title>
+  <link rel="stylesheet" href="/machi-design-system.css"><script src="/machi-ui-config.js"></script>
+  <style>
+    *{box-sizing:border-box}body{margin:0;background:#f7f4ef;color:#221f1c;font:16px/1.45 -apple-system,BlinkMacSystemFont,sans-serif}
+    main{max-width:700px;margin:auto;padding:16px 14px 80px}nav,.line{display:flex;align-items:center;justify-content:space-between;gap:12px}nav a,a{color:#673529}nav{font-size:14px}
+    h1{font-size:28px;margin:15px 0 10px}h2{font-size:19px;margin:0 0 10px}
+    section{background:#fff;border:1px solid #dfd9d1;border-radius:14px;padding:16px;margin:12px 0}
+    .cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}
+    label{display:block;font-weight:650;font-size:14px}input,select,textarea,button{font:inherit}
+    input,select,textarea{width:100%;min-height:43px;margin-top:4px;border:1px solid #b7aea6;border-radius:8px;padding:8px;background:white;color:#221f1c;font-size:16px}
+    input[type=date]{min-width:0}textarea{resize:vertical}.hint,small{color:#655d56;font-size:13px}.hint{margin:8px 0}fieldset{margin:0;padding:0;border:0;min-width:0}
+    button{border:1px solid #b7aea6;border-radius:8px;background:#fff;color:#28231e;min-height:42px;padding:6px 12px;cursor:pointer}
+    button:disabled{opacity:.52}button[aria-pressed=true],.primary{background:#32231e;color:#fff;border-color:#32231e}
+    #periods{display:flex;gap:5px;margin-top:12px}#periods button{flex:1}.primary{font-weight:700;width:100%;margin-top:12px}
+    .value{font-weight:750;font-variant-numeric:tabular-nums}.total{padding:12px 0;border-top:1px solid #ded8d1;margin-top:12px}.total .value{font-size:23px}
+    .line+.line{margin-top:6px}.attention{color:#a52b21}.summary-list{display:grid;gap:5px}.summary-list button{text-align:left;display:flex;justify-content:space-between;gap:8px;align-items:center}
+    [hidden]{display:none!important}
+  </style>
+</head>
+<body><main>
+  <nav><a id="home" href="/store-command.html">← 店舗ホーム</a><a id="sales-link" href="/sales-report.html">売上管理</a></nav>
+  <h1>時間帯別日計表</h1>
+  <section aria-label="報告を選択">
+    <div class="cols">
+      <label>店舗<select id="store"><option value="1">長浜店</option><option value="2">白木原店</option></select></label>
+      <label>営業日<input id="day" type="date" required></label>
+    </div>
+    <div id="periods" aria-label="時間帯"></div>
+  </section>
+  <p id="status" role="status" aria-live="polite"></p><button type="button" id="reload" hidden>保存内容を読み直す</button>
+  <form id="form" hidden><fieldset id="fields">
+    <section>
+      <h2 id="heading">売上報告</h2>
+      <div class="cols">
+        <label>担当者<input id="reporter" maxlength="60" required></label>
+        <label>客数（人）<input id="guests" type="number" inputmode="numeric" min="0" max="100000" step="1" placeholder="任意"></label>
+      </div>
+    </section>
+    <section><h2>店頭・配達売上</h2>
+      <div class="cols">
+        <label>現金（円）<input id="cash" type="number" inputmode="numeric" min="0" max="1000000000" step="1" required></label>
+        <label>PayPay（円）<input id="paypay" type="number" inputmode="numeric" min="0" max="1000000000" step="1" required></label>
+        <label>うちテイクアウト（円）<input id="takeout" type="number" inputmode="numeric" min="0" max="2000000000" step="1" placeholder="0"></label>
+      </div>
+      <p class="hint"><a href="https://dashboard.paypay.ne.jp/" target="_blank" rel="noopener noreferrer">PayPayの取引を確認 ↗</a></p>
+      <p class="hint">テイクアウトは現金・PayPayの内数です。配達は手数料を引く前の売上を入力してください。</p>
+      <div class="cols">
+        <label id="uber-label">Uber Eats（円）<input id="uber" type="number" inputmode="numeric" min="0" max="1000000000" step="1" placeholder="0"></label>
+        <label>Rocket Now（円）<input id="rocket" type="number" inputmode="numeric" min="0" max="1000000000" step="1" placeholder="0"></label>
+      </div>
+      <p class="hint">配達・テイクアウトがない場合は空欄で0円になります。</p>
+      <div class="total line"><b>売上合計</b><output class="value" id="total">—</output></div>
+    </section>
+    <section><h2>売上封筒</h2>
+      <label>封筒内現金（円）<input id="envelope" type="number" inputmode="numeric" min="0" max="1000000000" step="1" required></label>
+      <p class="hint">この時間帯の売上として回収した現金。レジの釣銭・両替金・支払い用の預け金は含みません。</p>
+      <div class="line"><span>過不足（封筒内現金 − 現金売上）</span><output class="value" id="difference">—</output></div>
+    </section>
+    <section><label>連絡事項<textarea rows="2" id="note" maxlength="500"></textarea></label>
+      <p id="save-status" aria-live="polite" class="hint"></p>
+      <button class="primary" id="save" type="submit">この時間帯の報告を保存</button>
+    </section>
+  </fieldset></form>
+  <section id="summary" hidden><h2>この日の報告</h2><div class="summary-list" id="rows"></div>
+    <div class="line total"><b>報告済み合計</b><span id="day-total" class="value"></span></div>
+  </section>
+</main><script src="/period-sales.js"></script></body></html>
