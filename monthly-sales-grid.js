@@ -163,5 +163,6 @@
       draw();
     }
   };
-  byId('grid-weekday').addEventListener('change', draw);
+  window.MachiSalesDays = {build, slotTotal};
+  byId('grid-weekday')?.addEventListener('change', draw);
 })();
