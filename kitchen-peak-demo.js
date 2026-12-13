@@ -10,7 +10,8 @@ const compact = matchMedia('(max-width:819px), (max-height:559px)');
 const byId = id => document.getElementById(id);
 const yen = amount => '¥' + amount.toLocaleString('ja-JP');
 const prices = { '博多油そば': 1000, 'えび塩油そば': 1000, 'チャーシュー博多油そば': 1300,
-  '生卵': 100, '半熟卵': 100, '生ビール': 600, 'コーラ': 300, 'チャーシュー丼 小': 400, 'Eセット': 600 };
+  '生卵': 100, '半熟卵': 100, '生ビール': 600, 'コーラ': 300, 'チャーシュー丼 小': 400,
+  'Aセット': 300, 'Bセット': 400, 'Cセット': 400, 'Dセット': 400, 'Eセット': 600 };
 let orders = [];
 let mode = 'split';
 let pages = { work: 0, wait: 0, done: 0 };
@@ -25,15 +26,18 @@ function seatName(key) {
 function food(name, qty = 1, note = '') {
   return { name, qty, served: 0, note, charge: { name, qty, unit: prices[name] } };
 }
-function setE() {
-  const charge = { name: 'Eセット', qty: 1, unit: prices['Eセット'] };
-  return ['チャーシュー丼', '餃子'].map(name => ({ name, qty: 1, served: 0, note: 'Eセット', charge }));
+function setItems(letter, qty = 1) {
+  const label = letter + 'セット';
+  const sides = setMenus[letter].sides;
+  const charge = { name: label, qty, unit: prices[label], sides };
+  return sides.map(name => ({ name, qty, served: 0, note: label, charge }));
 }
 function meal() {
   return [food('博多油そば'), food('生卵', 1, '博多油そばのトッピング'),
-    ...setE(), food('生ビール')];
+    ...setItems('E'), food('生ビール')];
 }
-function sampleOrders(party) {
+function sampleOrders(scenario) {
+  const party = scenario !== 'full';
   const tickets = [];
   const add = (title, seats, items, source = 'dine', group = null, note = '') => {
     const bill = group || { paid: source === 'rocket', requested: false };
@@ -41,11 +45,19 @@ function sampleOrders(party) {
     return bill;
   };
   const seats = seatGroups.flatMap(group => group[1]);
+  if (scenario === 'sets') {
+    Object.keys(setMenus).forEach((letter, index) => {
+      const key = seats[index];
+      add(seatName(key) + '・' + letter + 'セット', [key],
+        [food('博多油そば'), ...setItems(letter)]);
+    });
+    return tickets;
+  }
   let groupBill;
   for (const [index, key] of seats.entries()) {
     if (party && key === '3A') {
       groupBill = add('3番卓・4人', seatGroups[1][1],
-        [food('博多油そば', 4), food('生ビール', 2), ...setE()],
+        [food('博多油そば', 4), food('生ビール', 2), ...setItems('E')],
         'dine', null, '代表QR・4人分を1枚に表示');
     } else if (!(party && key[0] === '3')) {
       const menu = [
@@ -84,7 +96,7 @@ function entries(kind) {
 }
 function reset() {
   const scenario = byId('scenario').value;
-  orders = sampleOrders(scenario !== 'full');
+  orders = sampleOrders(scenario);
   if (scenario === 'checkout') {
     // A quiet moment after the lunch rush, with one shared bill including a later drink.
     orders = orders.filter(o => [1, 2, 3, 4, 7, 15].includes(o.id));
@@ -174,7 +186,7 @@ function renderBoard() {
 function receipt(o) {
   return sameBill(o).map(ticket => {
     const lines = charges(ticket).map(i => '<li><div><b>' + i.name + '</b><small>' + yen(i.unit) +
-      ' × ' + i.qty + '</small>' + (i.name === 'Eセット' ? '<small>チャーシュー丼・餃子</small>' : '') +
+      ' × ' + i.qty + '</small>' + (i.sides ? '<small>' + i.sides.join('・') + '</small>' : '') +
       '</div><strong>' + yen(i.unit * i.qty) + '</strong></li>').join('');
     return '<section class="receipt-order"><div class="receipt-heading"><b>' + serial(ticket) + '　' +
       clock(ticket) + ' 受付</b><button data-service="' + ticket.id + '">提供内訳</button></div><ul>' +
