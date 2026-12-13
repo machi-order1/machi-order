@@ -18,6 +18,9 @@
     #periods{display:flex;gap:5px;margin-top:12px}#periods button{flex:1}.primary{font-weight:700;width:100%;margin-top:12px}
     .value{font-weight:750;font-variant-numeric:tabular-nums}.total{padding:12px 0;border-top:1px solid #ded8d1;margin-top:12px}.total .value{font-size:23px}
     .line+.line{margin-top:6px}.attention{color:#a52b21}.summary-list{display:grid;gap:5px}.summary-list button{text-align:left;display:flex;justify-content:space-between;gap:8px;align-items:center}
+    #pos-amounts{margin:0}#pos-amounts .line{border-bottom:1px solid #eee9e4;padding:6px 0}
+    #pos-amounts dd{margin:0;font-weight:750;font-variant-numeric:tabular-nums}
+    details>summary{cursor:pointer;padding:10px 0;font-weight:700}#extras{margin-top:10px}
     [hidden]{display:none!important}
   </style>
 </head>
@@ -41,6 +44,13 @@
       </div>
     </section>
     <section><h2>店頭・配達売上</h2>
+      <div id="pos-panel">
+        <strong>レジ会計から自動集計</strong>
+        <dl id="pos-amounts"></dl>
+        <p class="hint" id="pos-info" role="status"></p>
+        <p class="hint">店頭はレジで会計を確定すると反映されます。配達の専用アプリだけで受けた注文は「レジ未登録の売上」に記入してください。</p>
+      </div>
+      <details id="extras"><summary id="extras-title">レジ未登録の売上を補記</summary>
       <div class="cols">
         <label>現金（円）<input id="cash" type="number" inputmode="numeric" min="0" max="1000000000" step="1" required></label>
         <label>PayPay（円）<input id="paypay" type="number" inputmode="numeric" min="0" max="1000000000" step="1" required></label>
@@ -53,6 +63,7 @@
         <label>Rocket Now（円）<input id="rocket" type="number" inputmode="numeric" min="0" max="1000000000" step="1" placeholder="0"></label>
       </div>
       <p class="hint">配達・テイクアウトがない場合は空欄で0円になります。</p>
+      </details>
       <details id="ticket-entry" hidden>
         <summary style="padding:10px 0;font-weight:700;cursor:pointer">クラファン返礼券（LINE）</summary>
         <label>券の利用額合計（円）<input id="ticket_amount" type="number" inputmode="numeric" min="1" max="1000000000" step="1"></label>
@@ -60,7 +71,7 @@
           <label>利用件数（任意）<input id="ticket_cases" type="number" inputmode="numeric" min="1" max="100000" step="1"></label>
           <label>提供杯数（任意）<input id="ticket_bowls" type="number" inputmode="numeric" min="1" max="100000" step="1"></label>
         </div>
-        <p class="hint">CAMPFIRE返礼の油そば券で使った金額を入力。追加で受け取った代金は現金・PayPay欄へ。件数・杯数だけでも記録できます。</p>
+        <p class="hint">CAMPFIRE返礼の油そば券で使った金額を入力。追加で受け取った代金は店頭の会計に含めます。件数・杯数だけでも記録できます。</p>
       </details>
       <div class="total line"><b>売上合計</b><output class="value" id="total">—</output></div>
     </section>
