@@ -45,10 +45,10 @@
     </section>
     <section><h2>店頭・配達売上</h2>
       <div id="pos-panel">
-        <strong>レジ会計から自動集計</strong>
+        <strong>会計済み売上の自動集計</strong>
         <dl id="pos-amounts"></dl>
         <p class="hint" id="pos-info" role="status"></p>
-        <p class="hint">店頭はレジで会計を確定すると反映されます。配達の専用アプリだけで受けた注文は「レジ未登録の売上」に記入してください。</p>
+        <p class="hint" id="delivery-status"></p>
       </div>
       <details id="extras"><summary id="extras-title">レジ未登録の売上を補記</summary>
       <div class="cols">
@@ -60,7 +60,7 @@
       <p class="hint">テイクアウトは現金・PayPayの内数です。配達は手数料を引く前の売上を入力してください。</p>
       <div class="cols">
         <label id="uber-label">Uber Eats（円）<input id="uber" type="number" inputmode="numeric" min="0" max="1000000000" step="1" placeholder="0"></label>
-        <label>Rocket Now（円）<input id="rocket" type="number" inputmode="numeric" min="0" max="1000000000" step="1" placeholder="0"></label>
+        <label id="rocket-label">Rocket Now（円）<input id="rocket" type="number" inputmode="numeric" min="0" max="1000000000" step="1" placeholder="0"></label>
       </div>
       <p class="hint">配達・テイクアウトがない場合は空欄で0円になります。</p>
       </details>
