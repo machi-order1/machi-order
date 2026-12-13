@@ -40,7 +40,7 @@ function sampleOrders(scenario) {
   const party = scenario !== 'full';
   const tickets = [];
   const add = (title, seats, items, source = 'dine', group = null, note = '') => {
-    const bill = group || { paid: source === 'rocket', requested: false };
+    const bill = group || { prepaid: source === 'rocket', requested: false, payments: [] };
     tickets.push({ id: tickets.length + 1, title, seats, items, source, bill, note, handed: false });
     return bill;
   };
@@ -72,7 +72,7 @@ function sampleOrders(scenario) {
     if (key === '4B') add('Rocket Now 01', [], [food('えび塩油そば'), food('チャーシュー丼 小')], 'rocket');
     if (key === '5D') add('テイクアウト 02', [], [food('えび塩油そば')], 'take');
   }
-  if (party) add('3番卓・追加', seatGroups[1][1], [food('生ビール')], 'dine', groupBill, '同じ4人卓・会計はまとめて1回');
+  if (party) add('3番卓・追加', seatGroups[1][1], [food('生ビール')], 'dine', groupBill, '同じ4人卓への追加注文');
   return tickets;
 }
 const remaining = o => o.items.reduce((n, i) => n + i.qty - i.served, 0);
@@ -88,7 +88,7 @@ const billTotal = o => sameBill(o).reduce((sum, ticket) =>
 // Service is tracked per ticket; a group with add-ons enters checkout as a single bill.
 function billPhase(o) {
   if (sameBill(o).some(needsService)) return 'work';
-  return o.bill.paid ? 'done' : 'wait';
+  return balance(o) === 0 ? 'done' : 'wait';
 }
 function entries(kind) {
   if (kind === 'work') return orders.filter(needsService);
@@ -106,6 +106,7 @@ function reset() {
   }
   pages = { work: 0, wait: 0, done: 0 };
   selected = null;
+  checkoutDraft = null;
   if (byId('detail').open) byId('detail').close();
   render();
 }
@@ -148,11 +149,12 @@ function card(o, kind) {
   } else {
     const tickets = sameBill(o);
     contents = '<span class="t-line"><time>' + clock(o) + ' ' + serial(o) + '</time></span><strong>' +
-      o.title + '</strong><b class="amount">' + yen(billTotal(o)) + '</b>' +
+      o.title + '</strong><b class="amount">' + (kind === 'wait' && received(o.bill) ? '残 ' : '') +
+      yen(kind === 'wait' ? balance(o) : billTotal(o)) + '</b>' +
       (tickets.length > 1 ? '<span class="add-on">追加注文込み</span>' : '');
   }
-  const tags = (o.bill.requested && !o.bill.paid ? '会計呼出' : '') ||
-    (kind === 'work' && o.bill.paid ? '支払済' : '');
+  const tags = (o.bill.requested && balance(o) > 0 ? '会計呼出' : '') ||
+    (kind === 'work' && balance(o) === 0 ? '支払済' : '');
   return '<button type="button" class="ticket ' + (o.source === 'rocket' ? 'delivery' : o.source) +
     '" data-order="' + o.id + '" data-kind="' + kind + '">' + contents +
     (tags ? '<small class="card-flag">' + tags + '</small>' : '') + '</button>';
@@ -164,7 +166,7 @@ function panel(kind) {
   pages[kind] = Math.min(pages[kind], count - 1);
   const index = pages[kind];
   const subtotal = kind === 'wait' ? '<div class="panel-total"><small>未会計合計</small><b>' +
-    yen(group.reduce((sum, o) => sum + billTotal(o), 0)) + '</b></div>' : '';
+    yen(group.reduce((sum, o) => sum + balance(o), 0)) + '</b></div>' : '';
   const pager = count > 1 ? '<div class="pages"><button data-page="-1" data-kind="' + kind + '"' +
     (index === 0 ? ' disabled' : '') + '>前へ</button><span>' + (index + 1) + ' / ' + count +
     '</span><button data-page="1" data-kind="' + kind + '"' + (index + 1 === count ? ' disabled' : '') +
@@ -184,8 +186,13 @@ function renderBoard() {
   byId('board').innerHTML = mode === 'split' ? panel('work') + panel('wait') : panel(mode);
 }
 function receipt(o) {
+  const onlyUnpaid = received(o.bill) > 0 && balance(o) > 0;
+  const unpaid = onlyUnpaid ? unpaidLines(o) : [];
   return sameBill(o).map(ticket => {
-    const lines = charges(ticket).map(i => '<li><div><b>' + i.name + '</b><small>' + yen(i.unit) +
+    const items = onlyUnpaid ? unpaid.filter(line => line.ticket === ticket)
+      .map(line => ({ ...line.charge, qty: line.available })) : charges(ticket);
+    if (!items.length) return '';
+    const lines = items.map(i => '<li><div><b>' + i.name + '</b><small>' + yen(i.unit) +
       ' × ' + i.qty + '</small>' + (i.sides ? '<small>' + i.sides.join('・') + '</small>' : '') +
       '</div><strong>' + yen(i.unit * i.qty) + '</strong></li>').join('');
     return '<section class="receipt-order"><div class="receipt-heading"><b>' + serial(ticket) + '　' +
@@ -219,21 +226,20 @@ function renderDetail() {
   const checkout = detailView === 'bill';
   const bill = sameBill(o);
   const title = checkout ? bill[0].title : o.title;
-  const money = yen(billTotal(o));
-  const paid = o.bill.paid;
-  const status = paid ? '支払済' : o.bill.requested ? 'お客様が会計を希望' : '未会計';
-  const amount = '<div class="bill-total"><b>' + (paid ? 'お支払い済み' : 'お支払い額') +
-    '</b><strong>' + money + '</strong></div>';
+  const paid = balance(o) === 0;
+  const money = yen(paid ? billTotal(o) : balance(o));
+  const status = paid ? '支払済' : received(o.bill) ? '一部会計済み' :
+    o.bill.requested ? 'お客様が会計を希望' : '未会計';
   let actions = '';
   if (checkout) {
-    if (!paid) actions = '<button class="primary" data-act="pay">' + money + ' の会計を確定</button>';
+    actions = checkoutActions(o);
   } else {
     if (o.source !== 'dine' && !o.handed) actions += '<button class="primary" data-act="hand"' +
       (remaining(o) ? ' disabled' : '') + '>受け渡した</button>';
     actions += '<button data-act="bill">会計明細 ' + money + '</button>';
     if (o.source === 'dine' && !paid && !o.bill.requested) actions += '<button data-act="request">客の会計呼出</button>';
   }
-  const body = checkout ? amount + receipt(o) : serviceItems(o);
+  const body = checkout ? checkoutBody(o) : serviceItems(o);
   byId('detail').innerHTML = '<div class="detail-nav"><button type="button" class="back-to-orders" data-act="close">注文一覧へ戻る</button>' +
     '<b>' + (checkout ? '会計明細' : '注文 ' + serial(o)) + '</b></div><div class="detail-body"><h2 id="detail-title">' +
     title + '</h2>' + (o.note && !checkout ? '<p class="desc">' + o.note + '</p>' : '') + body +
@@ -246,7 +252,8 @@ function render() {
   renderBoard();
   if (byId('detail').open) renderDetail();
 }
-function openOrder(o, view) {
+function openOrder(o, view, seat = null) {
+  checkoutDraft = newCheckoutDraft(o, Boolean(seat) || received(o.bill) > 0, seat);
   selected = o.id;
   detailView = view;
   originOrder = o.id;
@@ -256,14 +263,15 @@ function openOrder(o, view) {
 }
 function closeDetail() {
   byId('detail').close();
+  checkoutDraft = null;
   selected = null;
   render();
   document.querySelector('[data-order="' + originOrder + '"]')?.focus({ preventScroll: true });
 }
-function showForSource(matches) {
+function showForSource(matches, seat = null) {
   const active = matches.filter(o => billPhase(o) !== 'done');
   const ticket = active.find(needsService) || active[0];
-  if (ticket) openOrder(ticket, needsService(ticket) ? 'service' : 'bill');
+  if (ticket) openOrder(ticket, needsService(ticket) ? 'service' : 'bill', seat);
 }
 
 document.addEventListener('click', event => {
@@ -281,7 +289,7 @@ document.addEventListener('click', event => {
     renderBoard();
     return;
   }
-  if (data.seat) { showForSource(orders.filter(o => o.seats.includes(data.seat))); return; }
+  if (data.seat) { showForSource(orders.filter(o => o.seats.includes(data.seat)), data.seat); return; }
   if (data.source) { showForSource(orders.filter(o => o.source === data.source)); return; }
   if (data.order) {
     openOrder(orders.find(o => o.id === Number(data.order)), data.kind === 'work' ? 'service' : 'bill');
@@ -290,6 +298,7 @@ document.addEventListener('click', event => {
   if (data.act === 'close') { closeDetail(); return; }
   const o = orders.find(ticket => ticket.id === selected);
   if (!o) return;
+  if (handleCheckoutClick(o, data)) return;
   const wasWorking = needsService(o);
   if (data.service) {
     selected = Number(data.service);
@@ -306,11 +315,6 @@ document.addEventListener('click', event => {
     o.bill.requested = true;
   } else if (data.act === 'hand' && !remaining(o)) {
     o.handed = true;
-  } else if (data.act === 'pay' && !o.bill.paid) {
-    o.bill.paid = true;
-    byId('feedback').textContent = sameBill(o)[0].title + 'の会計を確定しました';
-    closeDetail();
-    return;
   }
   if (wasWorking && !needsService(o)) {
     closeDetail();

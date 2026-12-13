@@ -82,3 +82,17 @@ main{height:calc(100vh - 59px);height:calc(100dvh - 59px);padding:12px 15px;disp
   .detail{width:100%;height:100%;height:100dvh;max-height:100dvh;max-width:100%;margin:0;border:0;border-radius:0;padding:14px}
 }
 @media(max-height:559px){.sources{display:none}.ticket-grid{grid-template-rows:repeat(var(--rows),minmax(0,1fr))}.ticket .add-on,.ticket .card-flag{display:none}}
+.bill-total small{display:block;font-weight:400;font-size:12px}
+.pay-modes,.payers,.tender-methods{display:flex;gap:5px}
+.pay-modes button,.payers button,.tender-methods button{flex:1;font-weight:650;min-height:40px}
+.pay-modes,.tender-methods{background:#eef2ec;padding:3px;border-radius:8px}
+.pay-modes button,.tender-methods button{border-color:transparent;background:transparent}
+.pay-modes [aria-pressed=true],.payers [aria-pressed=true],.tender-methods [aria-pressed=true]{background:var(--green);color:white}
+.payers small{display:block;font-size:10px}.detail h3{font-size:15px;margin:5px 0 0}
+.pick-lines,.tender-history ul{list-style:none;margin:0;padding:0}
+.pick-lines li,.tender-history li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 1px;border-bottom:1px solid var(--line)}
+.pick-lines small,.tender-history small{display:block;color:var(--sub);font-size:12px}
+.qty-picker{display:flex;align-items:center;gap:5px}.qty-picker button{width:40px;height:40px;font-weight:700}
+.qty-picker output{min-width:18px;text-align:center;font-variant-numeric:tabular-nums}
+.tender-history{margin:3px 0;font-size:13px}.tender-history p{margin:4px 0}.tender-history summary{padding:6px 0;color:var(--green);cursor:pointer;font-weight:700}
+.tender-form{width:100%;display:grid;gap:6px}.tender-methods button{min-height:35px}
