@@ -53,6 +53,15 @@
         <label>Rocket Now（円）<input id="rocket" type="number" inputmode="numeric" min="0" max="1000000000" step="1" placeholder="0"></label>
       </div>
       <p class="hint">配達・テイクアウトがない場合は空欄で0円になります。</p>
+      <details id="ticket-entry" hidden>
+        <summary style="padding:10px 0;font-weight:700;cursor:pointer">クラファン返礼券（LINE）</summary>
+        <label>券の利用額合計（円）<input id="ticket_amount" type="number" inputmode="numeric" min="1" max="1000000000" step="1"></label>
+        <div class="cols">
+          <label>利用件数（任意）<input id="ticket_cases" type="number" inputmode="numeric" min="1" max="100000" step="1"></label>
+          <label>提供杯数（任意）<input id="ticket_bowls" type="number" inputmode="numeric" min="1" max="100000" step="1"></label>
+        </div>
+        <p class="hint">CAMPFIRE返礼の油そば券で使った金額を入力。追加で受け取った代金は現金・PayPay欄へ。件数・杯数だけでも記録できます。</p>
+      </details>
       <div class="total line"><b>売上合計</b><output class="value" id="total">—</output></div>
     </section>
     <section><h2>売上封筒</h2>
