@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import {mkdtempSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const page=read('store-command.html');
+const script=page.split('<script>')[1].split('</script>')[0];
+new Function(script);
+const html=page.replace(/<script\b[^>]*>[\s\S]*?<\/script>|<link[^>]*>/gi,'')
+ .replace('</head>','<style>'+read('machi-design-system.css')+'</style></head>');
+const dir=mkdtempSync('/tmp/staff-focus-');
+try{
+ const widths=[320,390,440,1024,1180], frames=[];
+ for(const store of [1,2])for(const width of widths){
+ const run=`
+ window.MACHI_STORE_ID=${store};
+ const localStorage={machi_access_token:'dummy'};
+ window.fetch=async()=>({ok:true,json:async()=>({message:'',writable:true})});
+ ${script}
+ setTimeout(()=>{
+ const h=document.querySelector('#motto'),line=document.querySelector('#focus-line'),hero=document.querySelector('.hero');
+ if(!line.textContent||document.querySelector('#focus-edit').hidden)return;
+ if(h.offsetHeight>parseFloat(getComputedStyle(h).lineHeight)+1)return;
+ line.textContent='笑'.repeat(26);
+ const after=hero.offsetTop;
+ if(line.scrollWidth>line.clientWidth)return;
+ document.querySelector('#focus-row').remove();
+ h.outerHTML='<div class=hello>今日も、迷わず<br>店を回そう。</div><div class=sub>必要な操作だけ、ここからすぐ開けます。</div>';
+ if(after<=hero.offsetTop)parent.document.body.dataset['ok${store}x${width}']='yes';
+ },50);`;
+ const doc=(html+'<script>'+run+'</script>').replaceAll('&','&amp;').replaceAll('"','&quot;');
+ frames.push('<iframe width="'+width+'" height="720" srcdoc="'+doc+'"></iframe>');
+ }
+ writeFileSync(dir+'/check.html','<!doctype html><meta charset=utf-8><body>'+frames.join(''));
+ const result=execFileSync('google-chrome',['--headless','--no-sandbox','--disable-background-timer-throttling','--virtual-time-budget=3000','--dump-dom','file://'+dir+'/check.html'],{encoding:'utf8',timeout:40000,maxBuffer:4000000});
+ for(const store of [1,2])for(const w of widths)assert.ok(result.includes('data-ok'+store+'x'+w+'="yes"'),'staff focus '+store+'/'+w);
+}finally{rmSync(dir,{recursive:true,force:true})}

@@ -91,3 +91,5 @@ if (process.env.GITHUB_ACTIONS === 'true') {
     for(const w of widths)assert.ok(result.includes('data-ok'+w+'="yes"'),'Kitchen undo at '+w);
   } finally {rmSync(dir,{recursive:true,force:true})}
 }
+
+if(process.env.GITHUB_ACTIONS==='true') await import('./staff-focus-test.mjs');
