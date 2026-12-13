@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>売上チャート｜博多油そば151</title><link rel="stylesheet" href="/sales-charts.css"><script src="/machi-ui-config.js"></script></head>
+<body><main>
+<nav><a id="back" href="/sales-report.html">← 売上管理</a><label>店舗 <select id="store"><option value="1">長浜店</option><option value="2">白木原店</option></select></label></nav>
+<h1>売上チャート</h1>
+<div class="modes" aria-label="グラフの単位" role="group">
+<button data-mode="hour">30分ごと</button><button data-mode="day">日ごと</button><button data-mode="week">週ごと</button><button data-mode="month">月ごと</button></div>
+<div class="controls"><label id="scope-label">集計期間<select id="scope"><option value="date">1日</option><option value="month">1か月の時間帯別合計</option></select></label>
+<label id="date-label">営業日<input type="date" id="date"></label>
+<label id="month-label" hidden><span id="month-caption">対象月</span><input type="month" id="month"></label>
+<label id="metric-label">表示する数字<select id="metric"><option value="sales">店内売上</option><option value="guests">来店人数</option><option value="parties">来店組数</option></select></label>
+<label id="compare-label" hidden>比較<select id="compare"><option value="">なし</option><option value="previous">前の期間</option><option value="year">前年</option></select></label><button id="refresh" type="button">更新</button></div>
+<div id="status" role="status"></div>
+<section class="panel" id="result" hidden><h2 id="heading"></h2><div class="total" id="total"></div><p id="coverage"></p>
+<div class="legend" id="legend"></div><div id="plot"></div><p id="empty"></p>
+<div id="inspect" hidden><label><span id="select-label"></span><select id="point"></select></label><p id="point-detail"></p></div>
+<details id="details"><summary id="details-title">数値の内訳</summary><div class="scroll"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div></details>
+</section>
+<p id="basis" class="note"></p></main>
+<script src="/period-sales.js"></script><script src="/sales-book-history.js"></script><script src="/monthly-sales-grid.js"></script><script src="/sales-charts.js"></script></body></html>
