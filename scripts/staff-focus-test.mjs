@@ -5,6 +5,15 @@ const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const page=read('store-command.html');
 const script=page.split('<script>')[1].split('</script>')[0];
 new Function(script);
+const tip=new Function(script.slice(script.indexOf('const tips='),script.indexOf('const line='))+'return dailyTip;')();
+const at=i=>tip(new Date(Date.UTC(2026,11,14+i)).toISOString().slice(0,10));
+for (const [start,step] of [[0,1],[5,7],[6,7]]) {
+ const seen=new Set(Array.from({length:10},(_,i)=>at(start+i*step)));
+ assert.equal(seen.size,10);
+ assert.ok([...seen].every(s=>s && [...s].length<=26));
+ assert.equal(at(start),at(start+10*step));
+}
+assert.ok(script.includes('fallback=dailyTip(date)'));
 const html=page.replace(/<script\b[^>]*>[\s\S]*?<\/script>|<link[^>]*>/gi,'')
  .replace('</head>','<style>'+read('machi-design-system.css')+'</style></head>');
 const dir=mkdtempSync('/tmp/staff-focus-');
