@@ -14,6 +14,13 @@ for (const [start,step] of [[0,1],[5,7],[6,7]]) {
  assert.equal(at(start),at(start+10*step));
 }
 assert.ok(script.includes('fallback=dailyTip(date)'));
+for(let n=2;n<=30;n++){
+ const list=Array.from({length:n},(_,i)=>'一言'+i);
+ for(const offset of [5,6]){
+   const seen=new Set(list.map((_,i)=>tip(new Date(Date.UTC(2026,11,14+offset+7*i)).toISOString().slice(0,10),list)));
+   assert.equal(seen.size,n);
+ }
+}
 const html=page.replace(/<script\b[^>]*>[\s\S]*?<\/script>|<link[^>]*>/gi,'')
  .replace('</head>','<style>'+read('machi-design-system.css')+'</style></head>');
 const dir=mkdtempSync('/tmp/staff-focus-');
@@ -25,10 +32,18 @@ try{
  const localStorage={machi_access_token:'dummy'};
  window.fetch=async()=>({ok:true,json:async()=>({message:'',writable:true})});
  ${script}
- setTimeout(()=>{
+ setTimeout(async()=>{
  const h=document.querySelector('#motto'),line=document.querySelector('#focus-line'),hero=document.querySelector('.hero');
  if(!line.textContent||document.querySelector('#focus-edit').hidden)return;
  if(h.offsetHeight>parseFloat(getComputedStyle(h).lineHeight)+1)return;
+ const el=id=>document.getElementById('focus-'+id);
+ el('edit').click();el('cycle').click();el('add').click();
+ if(!el('panel').open||el('list').children.length!==11||el('panel').scrollWidth>el('panel').clientWidth)return;
+ el('list').lastChild.querySelector('textarea').value='テスト';
+ let sent;
+ window.fetch=async(url,init)=>{sent=JSON.parse(init.body);return {ok:true,json:async()=>({messages:sent.p_messages,writable:true})}};
+ await el('save').onclick();
+ if(el('panel').open||sent.p_store!==window.MACHI_STORE_ID||sent.p_messages[10]!=='テスト')return;
  line.textContent='笑'.repeat(26);
  const after=hero.offsetTop;
  if(line.scrollWidth>line.clientWidth)return;
