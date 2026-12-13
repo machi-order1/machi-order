@@ -61,8 +61,8 @@ async function loadReported(store, from, to) {
       if (reports.some(r=>r.ticket_amount || r.ticket_cases || r.ticket_bowls)) {
         lines.push(['券の利用件数・提供杯数（記入分）', recorded('ticket_cases','件')+' ／ '+recorded('ticket_bowls','杯')]);
       }
-      lines.push(['Uber Eats',sums('uber')]);
     }
+    if (data.delivery?.uber_eats?.available ?? (String(store)==='2')) lines.push(['Uber Eats',sums('uber')]);
     lines.push(['Rocket Now',sums('rocket')],['売上封筒の現金',sums('envelope')],['封筒の過不足',sums('difference')]);
     rows('reported-amounts',lines);
   } catch(e) { if (id===reportRequest) $('reported-status').textContent = e.message; }

@@ -44,6 +44,19 @@
   let reports = [], reporter = '', dirty = false, busy = false, seq = 0;
   let posRows = [], lastSync = '', refreshing = false;
   const channels = {cash:'現金',paypay:'PayPay',takeout:'うちテイクアウト',uber:'Uber Eats',rocket:'Rocket Now'};
+  let delivery = {};
+  const deliveryCode = {uber:'uber_eats',rocket:'rocket_now'};
+  function configureDelivery() {
+    const notes = [];
+    for (const [field,code] of Object.entries(deliveryCode)) {
+      const route = delivery[code];
+      const auto = route.automatic;
+      $(field+'-label').hidden = !route.available || auto;
+      $(field).disabled = !route.available || auto;
+      notes.push(channels[field]+'：'+(!route.available?'導入準備中':auto?'注文から自動集計':'専用アプリ分は補記'));
+    }
+    $('delivery-status').textContent = notes.join(' ／ ');
+  }
   const fields = ['reporter','guests','cash','paypay','takeout','uber','rocket','envelope','note'];
   const ticketFields = ['ticket_amount','ticket_cases','ticket_bowls'];
   function ticketsFromForm() {
@@ -62,7 +75,7 @@
     $('pos-panel').hidden = !linked();
     if (!linked()) return;
     const amounts = posFor(period);
-    const lines = Object.entries(channels).filter(([id]) => id !== 'uber' || store === 2).map(([id,label]) => {
+    const lines = Object.entries(channels).filter(([id]) => !deliveryCode[id] || delivery[deliveryCode[id]].available).map(([id,label]) => {
       const line = document.createElement('div'), name = document.createElement('dt'), amount = document.createElement('dd');
       line.className = 'line'; name.textContent = label; amount.textContent = money(amounts?.[id] ?? 0);
       line.append(name,amount); return line;
@@ -72,6 +85,9 @@
   }
   function acceptPos(data) {
     if (!Array.isArray(data.pos)) throw new Error('自動集計を読み込めません。日計表を開き直してください');
+    delivery = data.delivery ?? {
+      uber_eats:{available:store===2,automatic:false},rocket_now:{available:true,automatic:false}
+    };
     posRows = data.pos;
     lastSync = new Date().toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'});
   }
@@ -114,8 +130,7 @@
     $('form').hidden = false;
     $('heading').textContent = names[period] + 'の売上報告';
     $('save').textContent = row ? '報告の訂正を保存' : 'この時間帯の報告を保存';
-    $('uber-label').hidden = store === 1;
-    $('uber').disabled = store === 1;
+    configureDelivery();
     $('ticket-entry').hidden = store !== 2;
     $('ticket-entry').open = store === 2 && ticketFields.some(f => row?.[f] > 0);
     for (const f of ticketFields) $(f).disabled = store !== 2;
@@ -223,7 +238,7 @@
       } else {
         reports = data.reports;
       }
-      renderPos(); updateTotals(); renderSummary();
+      configureDelivery(); renderPos(); updateTotals(); renderSummary();
     } catch {
       if (request === seq && !busy) $('pos-info').textContent = '集計の更新待ち　前回更新 ' + lastSync;
     } finally { refreshing = false; }
