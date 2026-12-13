@@ -14,11 +14,12 @@
 <select class="filter group-filter" id="group-filter" aria-label="商品分類"><option value="">全分類</option></select></div><div id="product-list"><div class="empty">商品を読み込んでいます…</div></div></section><section class="panel" id="happy-panel"><div class="card"><h2>ハッピーアワー</h2><div class="sub">期間限定価格のON/OFF、時間、価格をいつでも変更できます。終了時刻になると通常価格へ自動で戻ります。</div><div class="switchrow"><b id="active-label">開催中</b><button class="switch on" id="active-switch" type="button"><i></i></button></div><div class="timegrid"><label><span class="label">開始</span><input class="input" id="start-time" type="time"></label><label><span class="label">終了</span><input class="input" id="end-time" type="time"></label></div></div><div class="card"><h2>時間中の価格</h2><div class="sub" style="margin-bottom:12px">通常価格はお客様画面で斜線表示されます。</div><div id="rule-list"></div><button class="save" id="save-happy" type="button">変更を保存</button><div class="msg" id="happy-message"></div></div></section></main><div class="toast" id="toast">更新しました</div><script>
 const BASE='https://tejglrlkaqolbghoagqj.supabase.co',KEY='sb_publishable_beZla85Y6Ngrx0hji9I9rg_FbcRSUoT',API=BASE+'/functions/v1/menu-admin-api',STORE_ID=[1,2].includes(Number(new URLSearchParams(location.search).get('store_id')))?Number(new URLSearchParams(location.search).get('store_id')):1;let data=null,happyActive=true;const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));function token(){return localStorage.machi_access_token||localStorage.mo_staff_token||''}async function refreshToken(){const rt=localStorage.machi_refresh_token;if(!rt)return false;const r=await fetch(BASE+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{apikey:KEY,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:rt})});if(!r.ok)return false;const j=await r.json();localStorage.machi_access_token=j.access_token;localStorage.mo_staff_token=j.access_token;localStorage.machi_refresh_token=j.refresh_token||rt;return true}async function request(method='GET',body=null,retry=true){const r=await fetch(API+'?store_id='+STORE_ID,{method,headers:{apikey:KEY,Authorization:'Bearer '+token(),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify({...body,store_id:STORE_ID}):null});if(r.status===401&&retry&&await refreshToken())return request(method,body,false);const j=await r.json().catch(()=>({}));if(r.status===401){location.replace('/login.html?next='+encodeURIComponent('/product-admin.html?store_id='+STORE_ID));throw Error('ログインしてください')}if(!r.ok)throw Error(j.error||'通信できませんでした');return j}function toast(text){const t=$('toast');t.textContent=text;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),1500)}
 const productStates = [['available','販売中'], ['sold_out','売切'], ['stopped','停止']];
-let sections = [], selectedStatus = '';
+let sections = [], saleProducts = [], selectedStatus = '';
 const pendingProducts = new Set();
 
 function prepareProductGroups() {
   sections = groupAdminProducts(data.categories, data.products);
+  saleProducts = sections.flatMap(group => group.products);
   $('group-filter').replaceChildren(new Option('全分類', ''), ...sections.map(group => new Option(group.name, group.name)));
 }
 
@@ -47,17 +48,17 @@ function renderProducts() {
   }
   $('product-list').innerHTML = html.join('') || '<div class="empty">該当する商品がありません</div>';
   const counts = {available:0, sold_out:0, stopped:0};
-  for (const p of data.products) counts[p.sale_status || 'available']++;
+  for (const p of saleProducts) counts[p.sale_status || 'available']++;
   for (const button of document.querySelectorAll('.quickfilter')) {
     const status = button.dataset.status;
-    button.querySelector('span').textContent = status ? counts[status] : data.products.length;
+    button.querySelector('span').textContent = status ? counts[status] : saleProducts.length;
     button.setAttribute('aria-pressed', String(status === selectedStatus));
     button.classList.toggle('on', status === selectedStatus);
   }
 }
 
 async function setStatus(article, value) {
-  const product = data.products.find(p => Number(p.id) === Number(article.dataset.id));
+  const product = saleProducts.find(p => Number(p.id) === Number(article.dataset.id));
   if (!product || pendingProducts.has(product.id) || product.sale_status === value) return;
   pendingProducts.add(product.id);
   article.querySelectorAll('.state').forEach(button => { button.disabled = true; });
