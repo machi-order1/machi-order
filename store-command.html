@@ -156,8 +156,33 @@
  setInterval(()=>{if(!document.hidden)refresh()},60000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
 })();
-</script><a class=hero href=/kitchen.html><b>🍳 厨房を開く</b><span>新しい注文・調理中を確認</span></a><div class=grid><a class=tile href=/cashier.html><div class=ico>¥</div><b>会計</b><span>現金・PayPay</span></a><a class=tile href="/period-sales.html"><div class=ico>¥</div><b>時間帯別日計表</b><span>売上報告・売上封筒</span></a><a class=tile href="/closing.html#safe"><div class=ico>¥</div><b>レジ金庫・支払い</b><span>釣銭・預け金・日次締め</span></a><a class=tile href=/today.html><div class=ico>✓</div><b>今日やること</b><span>タスク・引継ぎ</span></a><a class=tile href=/takeout-settings.html><div class=ico>🥡</div><b>テイクアウト受付</b><span>受付停止・受取時間</span></a><a class=tile href=/inventory.html><div class=ico>▦</div><b>在庫</b><span>棚卸し・発注確認</span></a><a class=tile href=/hygiene.html><div class=ico>✦</div><b>衛生</b><span>チェックを記録</span></a><a class="tile inquiry" href=/website-inquiries.html><div class=ico>✉</div><b>公式サイト問い合わせ</b><span>FC・出店・事業提携の相談</span><i class=count id=inquiry-count aria-label="未対応件数"></i></a></div>
+</script><a class=hero href=/kitchen.html><b>🍳 厨房を開く</b><span>新しい注文・調理中を確認</span></a><div class=grid><a class=tile href=/cashier.html><div class=ico>¥</div><b>会計</b><span>現金・PayPay</span></a><a class=tile href="/period-sales.html"><div class=ico>¥</div><b>時間帯別日計表</b><span>売上報告・売上封筒</span></a><a class=tile href="/closing.html#safe"><div class=ico>¥</div><b>レジ金庫・支払い</b><span>釣銭・預け金・日次締め</span></a><a class=tile href=/today.html><div class=ico>✓</div><b>今日やること</b><span>タスク・引継ぎ</span></a><a class=tile href=/takeout-settings.html><div class=ico>🥡</div><b>テイクアウト受付</b><span>受付停止・受取時間</span></a><a class=tile href=/inventory.html><div class=ico>▦</div><b>在庫</b><span>棚卸し・発注確認</span></a><a class=tile href=/hygiene.html><div class=ico>✦</div><b>衛生</b><span id="hygiene-summary">チェックを記録</span></a><a class="tile inquiry" href=/website-inquiries.html><div class=ico>✉</div><b>公式サイト問い合わせ</b><span>FC・出店・事業提携の相談</span><i class=count id=inquiry-count aria-label="未対応件数"></i></a></div>
 <div class="wrap" style="padding-top:0"><a class="tile inquiry" href="/growth.html" style="display:block;min-height:auto"><div class="ico">↗</div><b>151 GROWTH</b><span>SNS・口コミ・SEO/MEO</span></a></div>
+<script>
+(() => {
+  const el = document.getElementById('hygiene-summary');
+  const store = window.MACHI_STORE_ID;
+  let version = 0;
+  async function summary() {
+    const seq = ++version;
+    el.textContent = 'チェックを記録';
+    el.style.color = '';
+    const token = localStorage.machi_access_token || localStorage.mo_staff_token;
+    if (!token || ![1,2].includes(store)) return;
+    try {
+      const response = await fetch('https://tejglrlkaqolbghoagqj.supabase.co/functions/v1/operations-api?mode=hygiene&summary=1&store_id='+store,
+        { headers: {Authorization:'Bearer '+token}, cache:'no-store', signal:AbortSignal.timeout(10000) });
+      if (!response.ok) return;
+      const r = await response.json();
+      if (seq !== version || r.store_id !== store || !r.count || !Number.isInteger(r.pending) || !Number.isInteger(r.flagged)) return;
+      el.textContent = r.flagged ? '異常 '+r.flagged+'件・未記録 '+r.pending+'件' : r.pending ? '未記録 '+r.pending+'件' : '必須項目を記録済み';
+      el.style.color = r.flagged ? '#a43119' : r.pending ? '#835314' : '#21603d';
+    } catch { /* Leave the checklist accessible when the summary is unavailable. */ }
+  }
+  window.addEventListener('pageshow',summary);
+  document.addEventListener('visibilitychange',()=>{if (!document.hidden) summary();});
+})();
+</script>
 </main>
 <div class="wrap" style="padding-top:0"><a class="tile" href="/prep.html" style="display:block;min-height:auto"><div class="ico">⏱</div><b>仕込み・期限</b><span>先入れ先出し・期限・廃棄</span></a></div>
 <div class="wrap" style="padding-top:0"><a class="tile" href="/staff-management.html" style="display:block;min-height:auto"><div class="ico">👥</div><b>スタッフ名簿</b><span>給与・所属・入退社を管理</span></a></div>
