@@ -24,6 +24,68 @@ Deno.serve(async (req: Request) => {
     const { data: membership } = await sb.from('store_memberships').select('role').eq('store_id', storeId).eq('user_id', user.id).eq('active', true).maybeSingle()
     if (!membership) return json({ error: '店舗の権限がありません' }, 403)
 
+    // Keep the checklist separate from the manager-only operation log.
+    if (parsed.searchParams.get('mode') === 'hygiene') {
+      if (!parsed.searchParams.get('store_id')) return json({ error: '店舗を選び直してください' }, 400)
+      const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' }).format(new Date())
+      const fail = () => json({ error: '衛生記録の状態を確認できません。再読み込みしてください。' }, 500)
+      const { data: rows, error: templateError } = await sb.from('hygiene_check_templates')
+        .select('id,name,category,expected_value,required')
+        .eq('store_id', storeId).eq('active', true).order('sort_order').order('id')
+      if (templateError) return fail()
+      const templates = rows || []
+      const fields = 'id,template_id,value_text,note,passed,checked_at'
+      if (req.method === 'GET') {
+        const { data, error } = await sb.from('hygiene_checks')
+          .select(fields).eq('store_id', storeId).eq('business_date', day)
+          .order('checked_at', { ascending: false }).order('id', { ascending: false })
+        if (error) return fail()
+        const newest = new Map()
+        for (const row of data || []) if (!newest.has(row.template_id)) newest.set(row.template_id, row)
+        const checks = templates.map(t => newest.get(t.id)).filter(Boolean)
+        if (parsed.searchParams.get('summary') === '1') {
+          const pending = templates.filter(t => t.required && !newest.has(t.id)).length
+          const flagged = checks.filter(c => c.passed === false).length
+          return json({ store_id: storeId, business_date: day, count: templates.length, pending, flagged })
+        }
+        return json({ store_id: storeId, business_date: day, templates, checks })
+      }
+      if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
+      const body = await req.json().catch(() => null)
+      if (!body || body.action !== 'hygiene_check' || body.store_id !== storeId ||
+          !Number.isSafeInteger(body.template_id) || typeof body.passed !== 'boolean' ||
+          typeof body.value_text !== 'string' || typeof body.note !== 'string') {
+        return json({ error: '店舗と記録内容を確認してください' }, 400)
+      }
+      if (body.business_date !== day) return json({ error: '日付が変わりました。再読み込みしてください。' }, 409)
+      const template = templates.find(t => t.id === body.template_id)
+      if (!template) return json({ error: 'この店舗では使用できない項目です。再読み込みしてください。' }, 409)
+      const note = body.note.trim()
+      let value = body.value_text.trim()
+      if (value.length > 80 || note.length > 500) return json({ error: '入力が長すぎます' }, 400)
+      if (!body.passed && !note) return json({ error: '異常の内容や対応を記入してください' }, 400)
+      if (template.category === 'temperature') {
+        value = value.normalize('NFKC').replace(/^−/, '-').replace(/\s*°?C$/i, '').trim()
+        if ((value || body.passed) && !/^[+-]?\d{1,3}(\.\d{1,2})?$/.test(value)) {
+          return json({ error: '実測温度を数字で記入してください' }, 400)
+        }
+      }
+      const { data: recent, error: recentError } = await sb.from('hygiene_checks')
+        .select('id').eq('store_id', storeId).eq('business_date', day).eq('template_id', template.id)
+        .order('checked_at', { ascending: false }).order('id', { ascending: false }).limit(1)
+      if (recentError) return fail()
+      if ((recent?.[0]?.id ?? null) !== body.previous_id) {
+        return json({ error: 'ほかの記録があります。再読み込みして最新の内容を確認してください。' }, 409)
+      }
+      // Rechecks append a new row so the original result is retained.
+      const { data: saved, error } = await sb.from('hygiene_checks').insert({
+        store_id: storeId, template_id: template.id, business_date: day, session: 'current',
+        checked_by: user.id, passed: body.passed, value_text: value || null, note: note || null,
+      }).select(fields).single()
+      if (error || !saved) return fail()
+      return json({ ok: true, store_id: storeId, business_date: day, check: saved })
+    }
+
     if (req.method === 'POST') {
       const body = await req.json().catch(() => ({}))
       if (body.action === 'task_done') {

@@ -1,13 +1,196 @@
-<!doctype html><html lang='ja'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>衛生・HACCP</title><style>*{box-sizing:border-box}body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;margin:0;background:#f5f5f7;color:#111}header{position:sticky;top:0;background:#111;color:#fff;padding:14px 16px;z-index:5}h1{font-size:20px;margin:0}.sub{font-size:12px;opacity:.7;margin-top:4px}.wrap{max-width:980px;margin:auto;padding:16px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}.card{background:#fff;border-radius:14px;padding:14px;box-shadow:0 1px 5px #0001}.row{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}.btn{border:0;border-radius:10px;padding:10px 12px;font-weight:700;cursor:pointer}.big{font-size:24px;font-weight:800}.pill{display:inline-block;border-radius:999px;padding:5px 9px;background:#eee;font-size:12px}.muted{color:#666;font-size:13px}input,select,textarea{width:100%;padding:10px;border:1px solid #ddd;border-radius:10px;margin:5px 0}a.btn{display:inline-block;text-decoration:none;color:#111;background:#eee}.warn{background:#fff4d8}.ok{background:#e8f8ec}</style><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#111111"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="MACHI"><style>.mo-appnav{position:sticky;bottom:0;z-index:40;display:flex;justify-content:space-around;gap:4px;background:rgba(255,255,255,.96);border-top:1px solid #ddd;padding:7px max(7px,env(safe-area-inset-right)) calc(7px + env(safe-area-inset-bottom)) max(7px,env(safe-area-inset-left));backdrop-filter:blur(12px)}.mo-appnav a{min-width:58px;min-height:48px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-decoration:none;color:#555;font:700 11px -apple-system,sans-serif;border-radius:12px}.mo-appnav b{font-size:20px;line-height:22px}.mo-install{display:none;margin:10px auto;padding:12px 16px;border:0;border-radius:14px;background:#111;color:#fff;font-weight:800}</style><link rel="stylesheet" href="/machi-design-system.css"><script src="/machi-ui-config.js"></script></head><body><header><h1>衛生・HACCP</h1><div class='sub'>MACHI ORDER V31 · 長浜店 Store OS</div></header><main class='wrap'><div class='card'><b>衛生・HACCP</b><p class='muted'>本日の必須チェックをその場で記録。</p><input id='tok' type='password' placeholder='アクセストークン'><button class='btn' onclick='saveToken();load()'>保存して更新</button><span id='msg' class='muted'></span></div><div id='list' class='grid'></div></main><script>
-const API_BASE='https://tejglrlkaqolbghoagqj.supabase.co/functions/v1';
-const $=x=>document.getElementById(x);
-function token(){return localStorage.mo_staff_token||''}
-function initToken(){let e=$('tok');if(e)e.value=token()}
-function saveToken(){let e=$('tok');if(e)localStorage.mo_staff_token=e.value.trim();}
-async function api(name,method='GET',body=null){
- const r=await fetch(API_BASE+'/'+name+'?store_id=1',{method,headers:{Authorization:'Bearer '+token(),'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
- const j=await r.json().catch(()=>({})); if(!r.ok) throw Error(j.error||'処理できません'); return j;
-}
-initToken();
-async function load(){try{let j=await api('operations-api'),done=new Set((j.hygiene||[]).map(x=>x.template_id));$('list').innerHTML=(j.hygiene_templates||[]).map(x=>`<div class="card ${done.has(x.id)?'ok':''}"><div class="row"><b>${x.name}</b><span class="pill">${done.has(x.id)?'記録済':'未記録'}</span></div><div class="muted">${x.expected_value||''}</div><input id="v${x.id}" placeholder="温度・確認内容など"><textarea id="n${x.id}" placeholder="メモ（任意）"></textarea><div class="row"><button class="btn" onclick="record(${x.id},true)">OKで記録</button><button class="btn" onclick="record(${x.id},false)">異常あり</button></div></div>`).join('')}catch(e){$('msg').textContent=e.message}}
-async function record(id,passed){try{await api('operations-api','POST',{action:'hygiene_check',template_id:id,session:'current',value_text:$('v'+id).value,passed,note:$('n'+id).value});$('msg').textContent='記録しました';load()}catch(e){alert(e.message)}}load();</script></body></html>
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f4f0">
+<title>衛生チェック｜MACHI ORDER</title>
+<link rel="stylesheet" href="/machi-design-system.css">
+<script src="/machi-ui-config.js"></script>
+<style>
+body{margin:0;color:#18271e;background:#f4f4f0;font-family:var(--mo-font,-apple-system,sans-serif)}
+main{max-width:720px;margin:auto;padding:16px 15px max(40px,env(safe-area-inset-bottom))}
+header,.line,.actions{display:flex;align-items:center;justify-content:space-between;gap:10px}
+a,button{font:inherit;font-weight:700;color:#24533f;cursor:pointer}
+a{display:inline-flex;align-items:center;min-height:44px;text-underline-offset:4px}
+button{min-height:46px;border:none;border-radius:12px;padding:8px 14px;background:#e7eee8}
+button:disabled{opacity:.55;cursor:wait}
+header button{background:transparent;font-size:14px;padding:6px}
+h1{font-size:26px;letter-spacing:.02em;margin:6px 0 12px}
+#date,.small,.state,label{font-size:14px;line-height:1.5}
+#date,.small{color:#55615b}
+#overview{background:#153d2c;color:#fff;border-radius:20px;padding:18px}
+#overview strong{font-size:21px}
+#overview span{font-size:14px}
+progress{appearance:none;width:100%;height:7px;display:block;margin-top:14px;border:none;border-radius:10px;background:#476959;accent-color:#b6edbf}
+progress::-webkit-progress-bar{border-radius:10px;background:#476959}
+progress::-webkit-progress-value{border-radius:10px;background:#b6edbf}
+#message{margin:12px 4px;line-height:1.55;color:#32573b;font-weight:600;font-size:14px}
+#message.bad,.bad{color:#a43119}
+article{margin-bottom:10px;border:1px solid #e4e7df;background:white;padding:15px;border-radius:17px;overflow-wrap:anywhere}
+article.issue{border-color:#e5a48f;background:#fffaf7}
+h2{font-size:17px;margin:0}
+.state{background:#f0f1ee;border-radius:20px;padding:4px 10px;white-space:nowrap;font-weight:700}
+.issue .state,.report{background:#fbe7de;color:#97301a}
+.ok .state{background:#e1f3e7;color:#21603d}
+.small{margin:8px 0;white-space:pre-wrap}
+.actions{margin-top:12px}
+.actions button{flex:1;font-size:15px}
+.pass{background:#164d37;color:white}
+label{display:block;margin-top:10px;color:#3f5045}
+input,textarea{display:block;width:100%;font:inherit;font-size:16px;border-radius:10px;background:white;border:1px solid #aebdb3;padding:10px;margin-top:5px;color:#15251c;min-height:46px}
+textarea{resize:vertical}
+details summary{cursor:pointer;min-height:44px;padding:12px 0;font-weight:650;font-size:14px;color:#335b43}
+details[open] summary{padding-bottom:4px}
+.error{margin:6px 0 0;color:#a43119;font-size:14px}
+.error:empty{display:none}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<header><a id="home" href="/store-command.html">‹ 店舗ホーム</a><button id="reload">再読み込み</button></header>
+<div id="date"></div><h1>衛生チェック</h1>
+<section id="overview" hidden>
+  <div class="line"><strong id="score"></strong><span id="remaining"></span></div>
+  <progress aria-label="必須項目の記録数" id="progress"></progress>
+</section>
+<p id="message" role="status" aria-live="polite">読み込み中…</p>
+<a id="login" hidden>スタッフログインへ</a>
+<div id="list"></div>
+<template id="item">
+  <article>
+    <div class="line"><h2></h2><span class="state"></span></div>
+    <p class="small"></p>
+    <details>
+      <summary></summary>
+      <label class="degrees">実測温度（℃）<input maxlength="12" type="text" autocomplete="off" autocapitalize="off" placeholder="マイナスの温度も入力できます"></label>
+      <label>メモ（異常時は内容・対応を記入）<textarea maxlength="500" rows="2"></textarea></label>
+      <div class="actions"><button class="report">異常あり</button><button class="pass">OKで記録</button></div>
+      <p class="error" role="alert"></p>
+    </details>
+  </article>
+</template>
+</main>
+<script>
+(() => {
+  'use strict';
+  const store = window.MACHI_STORE_ID;
+  const $ = id => document.getElementById(id);
+  const name = store === 1 ? '長浜店' : store === 2 ? '白木原店' : '';
+  const endpoint = 'https://tejglrlkaqolbghoagqj.supabase.co/functions/v1/operations-api?mode=hygiene&store_id=' + store;
+  $('home').href = '/store-command.html?store_id=' + store;
+  $('login').href = '/login.html?next=' + encodeURIComponent('/hygiene.html?store_id=' + store);
+  $('date').textContent = name;
+  document.title = name + ' 衛生チェック｜MACHI ORDER';
+  const today = () => new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Tokyo' }).format(new Date());
+  const clock = value => new Date(value).toLocaleTimeString('ja-JP',{ timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit' });
+  let data, busy = false;
+  const results = new Map();
+  function status(message, bad = false) {
+    $('message').textContent = message;
+    $('message').classList.toggle('bad', bad);
+  }
+  function lock(value) {
+    busy = value;
+    document.querySelectorAll('button').forEach(b => b.disabled = value);
+  }
+  async function request(payload) {
+    if (!name) throw Error('店舗ホームから開き直してください。');
+    const token = localStorage.machi_access_token || localStorage.mo_staff_token || localStorage.access_token || localStorage.sb_access_token;
+    if (!token) {
+      $('login').hidden = false;
+      throw Error('ログインが必要です。');
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const response = await fetch(endpoint, {
+        method: payload ? 'POST' : 'GET',
+        headers: { Authorization:'Bearer ' + token, 'Content-Type':'application/json' },
+        cache:'no-store', signal:controller.signal, body:payload ? JSON.stringify(payload) : undefined
+      });
+      const result = await response.json().catch(() => ({}));
+      if (response.status === 401 || response.status === 403) $('login').hidden = false;
+      if (!response.ok) throw Error(result.error || '読み込みに失敗しました。再読み込みしてください。');
+      if (result.store_id !== store || result.business_date !== today()) throw Error('店舗または日付が変わりました。再読み込みしてください。');
+      return result;
+    } finally { clearTimeout(timer); }
+  }
+  function progress() {
+    const mandatory = data.templates.filter(t => t.required);
+    const done = mandatory.filter(t => results.has(t.id)).length;
+    const issues = [...results.values()].filter(x => x.passed === false).length;
+    $('score').textContent = '記録 ' + done + ' / ' + mandatory.length;
+    $('remaining').textContent = '未記録 ' + (mandatory.length - done) + '　異常 ' + issues;
+    $('progress').max = mandatory.length || 1;
+    $('progress').value = done;
+    $('overview').hidden = !data.templates.length;
+  }
+  function item(t) {
+    const card = $('item').content.firstElementChild.cloneNode(true);
+    const find = s => card.querySelector(s);
+    const last = results.get(t.id);
+    const temp = t.category === 'temperature';
+    find('h2').textContent = t.name;
+    find('.state').textContent = !last ? '未記録' : last.passed ? '記録済み' : '異常あり';
+    if (last) card.classList.add(last.passed ? 'ok' : 'issue');
+    const value = last?.value_text ? last.value_text + (temp ? ' ℃' : '') : '';
+    find('.small').textContent = last ? [clock(last.checked_at),value,last.note].filter(Boolean).join('　') : t.expected_value || '';
+    find('summary').textContent = last ? '再点検を記録' : '点検結果を入力';
+    find('details').open = !last;
+    find('.degrees').hidden = !temp;
+    const input = find('input'), note = find('textarea'), error = find('.error');
+    async function save(passed) {
+      if (busy) return;
+      error.textContent = '';
+      if (data.business_date !== today()) { error.textContent = '日付が変わりました。再読み込みしてください。'; return; }
+      if (!passed && !note.value.trim()) { error.textContent = '異常の内容や対応を記入してください。'; note.focus(); return; }
+      if (passed && temp && !input.value.trim()) { error.textContent = '実測温度を記入してください。'; input.focus(); return; }
+      lock(true);
+      try {
+        const saved = await request({ action:'hygiene_check', store_id:store, business_date:data.business_date,
+          template_id:t.id, previous_id:last?.id ?? null, passed, value_text:temp ? input.value : '', note:note.value });
+        if (!saved.ok || saved.check?.template_id !== t.id || saved.check.passed !== passed) throw Error('記録を確認できません。再読み込みしてください。');
+        results.set(t.id, saved.check);
+        card.replaceWith(item(t));
+        progress();
+        status(t.name + (passed ? 'を記録しました。' : 'の異常を記録しました。責任者に共有してください。'), !passed);
+      } catch (e) {
+        error.textContent = e instanceof TypeError || e.name === 'AbortError' ? '保存結果が不明です。再送する前に再読み込みして記録を確認してください。' : e.message;
+        if (!$('login').hidden) status(error.textContent, true);
+      } finally { lock(false); }
+    }
+    find('.pass').onclick = () => save(true);
+    find('.report').onclick = () => save(false);
+    return card;
+  }
+  async function load() {
+    if (busy) return;
+    lock(true);
+    $('overview').hidden = $('login').hidden = true;
+    $('list').replaceChildren();
+    results.clear();
+    status('読み込み中…');
+    try {
+      data = await request();
+      if (!Array.isArray(data.templates) || !Array.isArray(data.checks)) throw Error('点検項目を取得できません。再読み込みしてください。');
+      $('date').textContent = name + '　' + data.business_date.replaceAll('-', '/');
+      for (const row of data.checks) results.set(row.template_id, row);
+      $('list').replaceChildren(...data.templates.map(item));
+      progress();
+      status(data.templates.length ? '実際に確認した項目を記録してください。' : 'この店舗の点検項目は未設定です。', !data.templates.length);
+    } catch (e) {
+      status(e instanceof TypeError || e.name === 'AbortError' ? '通信状態を確認し、再読み込みしてください。' : e.message, true);
+    } finally { lock(false); }
+  }
+  $('reload').onclick = () => {
+    const dirty = [...document.querySelectorAll('#list input, #list textarea')].some(x => x.value.trim());
+    if (!dirty || confirm('入力中の内容を破棄して再読み込みしますか？')) load();
+  };
+  window.addEventListener('pageshow', e => { if (e.persisted) load(); });
+  load();
+})();
+</script>
+</body>
+</html>

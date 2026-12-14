@@ -154,3 +154,4 @@ if (checks.some((check) => !check.ok)) process.exitCode = 1;
 else console.log(`\n${checks.length}/${checks.length} checks passed`);
 
 await import("../tests/staff-setup.mjs");
+await import("../tests/hygiene.mjs");
