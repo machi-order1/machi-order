@@ -155,3 +155,5 @@ else console.log(`\n${checks.length}/${checks.length} checks passed`);
 
 await import("../tests/staff-setup.mjs");
 await import("../tests/hygiene.mjs");
+
+await import('../tests/guest-group-flow.mjs');
