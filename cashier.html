@@ -11,6 +11,12 @@
   <title>会計｜MACHI ORDER</title>
   <style>
     *{box-sizing:border-box}body{margin:0;background:#f5f5f2;color:#151515;font-family:-apple-system,BlinkMacSystemFont,"Noto Sans JP",sans-serif}.top{padding:18px;position:sticky;top:0;background:#f5f5f2ef;backdrop-filter:blur(12px);z-index:5;border-bottom:1px solid #e5e5df}.head{display:flex;align-items:end;justify-content:space-between;gap:12px}.brand{font-size:11px;letter-spacing:.14em;color:#777;font-weight:800}h1{font-size:28px;margin:4px 0}.sub{color:#666;font-size:13px}.logout{border:0;background:transparent;color:#777;text-decoration:underline;font-size:12px}.tabs{display:flex;gap:8px;margin-top:13px}.tab{border:0;border-radius:999px;padding:10px 14px;background:#fff;color:#555;font-weight:900}.tab.on{background:#171717;color:#fff}.wrap{max-width:900px;margin:auto;padding:14px 14px 90px}.tools{display:none;grid-template-columns:1fr 140px;gap:8px;margin:4px 0 12px}.tools.show{display:grid}.tools input,.tools select{width:100%;min-height:46px;border:1px solid #d8d8d2;border-radius:13px;background:#fff;padding:0 12px;font-size:16px}.card{background:#fff;border:1px solid #e5e5df;border-radius:22px;margin:12px 0;overflow:hidden}.meta{display:flex;justify-content:space-between;gap:12px;padding:17px}.seat{font-size:24px;font-weight:950}.orderid{font-size:12px;color:#777;margin-top:3px}.paidmeta{font-size:12px;color:#16733b;font-weight:850;margin-top:5px}.total{font-size:26px;font-weight:950;white-space:nowrap}.items{padding:0 17px 13px}.item{padding:9px 0;border-top:1px solid #eee;line-height:1.4}.item:first-child{border-top:0}.iname{font-weight:850}.opts{font-size:13px;color:#666;margin-top:3px}.pay{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px;border-top:1px solid #eee}.pay button{min-height:68px;border:0;border-radius:15px;font-size:16px;font-weight:900;line-height:1.25;padding:9px}.pay button small{display:block;font-size:11px;font-weight:750;opacity:.72;margin-top:3px}.pay button:disabled{opacity:.45}.cash{background:#171717;color:#fff}.pp{background:#eee;color:#111}.history-actions{padding:10px 14px 14px;border-top:1px solid #eee}.undo-pay{width:100%;border:1px solid #d38b8e;background:#fff5f5;color:#b71920;border-radius:13px;padding:12px;font-weight:900}.undo-pay:disabled{opacity:.45}.toast{position:fixed;z-index:100;left:50%;top:18px;transform:translate(-50%,-140%);width:min(calc(100% - 28px),560px);background:#16733b;color:#fff;border-radius:16px;padding:14px 16px;box-shadow:0 12px 40px #0003;font-weight:900;line-height:1.45;transition:transform .22s ease}.toast.show{transform:translate(-50%,0)}.toastrow{display:flex;align-items:center;justify-content:space-between;gap:12px}.toast button{border:0;border-radius:10px;background:#fff;color:#111;padding:10px 13px;font-weight:950;white-space:nowrap}.empty{text-align:center;padding:70px 20px;color:#777}.empty b{display:block;color:#222;font-size:22px;margin-bottom:8px}.empty a{display:inline-block;margin-top:14px;background:#171717;color:#fff;text-decoration:none;padding:13px 18px;border-radius:13px;font-weight:900}.batch-bar{position:sticky;top:106px;z-index:4;background:#fff;border:1px solid #deded8;border-radius:16px;padding:12px;margin-bottom:12px;box-shadow:0 5px 20px #0001}.batch-bar[hidden]{display:none}.batch-bar .actions{display:flex;gap:8px;margin-top:8px}.batch-bar button{flex:1;min-height:48px;border:0;border-radius:11px;font-weight:900}.batch-hint{font-size:12px;color:#666;margin:5px 0}.batch-pick{display:flex;align-items:center;gap:8px;padding:0 17px 10px;font-weight:850;font-size:13px}.batch-pick input{width:24px;height:24px;accent-color:#171717}.mo-appnav{position:sticky;bottom:0;z-index:40;display:flex;justify-content:space-around;background:#fffffff7;border-top:1px solid #ddd;padding:7px 6px calc(7px + env(safe-area-inset-bottom));backdrop-filter:blur(12px)}.mo-appnav a{min-width:58px;min-height:48px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-decoration:none;color:#666;font:700 11px sans-serif;border-radius:12px}.mo-appnav b{font-size:20px;line-height:22px}.mo-appnav .active{color:#111;background:#f0f0ec}@media(max-width:560px){.logout{display:none}.seat{font-size:21px}.total{font-size:23px}.tools{grid-template-columns:1fr 120px}}
+    .batch-seats{display:flex;flex-wrap:wrap;gap:5px;list-style:none;max-height:clamp(48px,14vh,106px);overflow:auto;margin:7px 0;padding:0}
+    .batch-seats li{background:#f4f4ef;border-radius:8px;padding:4px 8px;font-size:13px;overflow-wrap:anywhere}
+    .batch-seats li.has-pending,.batch-limit{color:#763800;background:#fff2d7}
+    .batch-limit{margin:6px 0;padding:5px 8px;border-radius:6px;font-size:13px;font-weight:700}
+    .batch-bar button:disabled{opacity:.45}
+    @media(max-height:530px){.batch-bar{position:static}}
   </style>
   <style>.takeout-meta{margin:0 17px 12px;padding:11px 12px;border-radius:13px;background:#fff1d6;border:1px solid #efc164;font-size:14px;line-height:1.55}.takeout-meta b{font-size:16px}.takeout-meta a{color:#171717;font-weight:850}.order-source{display:inline-flex;align-items:center;margin-top:8px;border-radius:999px;padding:5px 9px;font-size:11px;font-weight:900;letter-spacing:.02em;background:#eef4ff;color:#174b91}.order-source.staff{background:#fff2d7;color:#875300}.order-source.takeout{background:#e8f7ee;color:#166b39}</style>
 <script src="/order-list-sync.js"></script><script src="/period-sales.js"></script></head>
@@ -89,9 +95,54 @@
       }catch{if(seq===totalsSeq)out.textContent='集計を取得できません。日計表で確認してください。'}
     }
     function hideTotals(){totalsSeq++;totalsAt=0;document.getElementById('pos-total').hidden=true}
+    const batchLimit = 20;
+
+    function seatBreakdown(pending, picked) {
+      const bySeat = new Map();
+      for (const order of pending) {
+        // A takeaway or an order with no seat is identified by its own ticket.
+        const seat = order.order_channel_code !== 'takeout' && order.dining_tables?.name;
+        const key = seat || Number(order.id);
+        if (!bySeat.has(key)) bySeat.set(key, {label: displaySeat(order), picked: 0, pending: 0});
+        const row = bySeat.get(key);
+        row.pending++;
+        if (picked.has(Number(order.id))) row.picked++;
+      }
+      const rows = Array.from(bySeat.values()).filter(row => row.picked);
+      if (!rows.length) return '';
+      return '<ul class="batch-seats" aria-label="席別の選択件数">' + rows.map(row => {
+        const rest = row.pending - row.picked;
+        const remaining = rest ? '・未選択 ' + rest + '件' : '';
+        return `<li class="${rest ? 'has-pending' : ''}"><b>${esc(row.label)}</b>　選択 ${row.picked}件${remaining}</li>`;
+      }).join('') + '</ul>';
+    }
+
+    function renderBatch() {
+      const bar = document.getElementById('batch-bar');
+      bar.hidden = currentMode !== 'pending';
+      if (bar.hidden) return;
+      const picked = orders.filter(order => selected.has(Number(order.id)));
+      const total = picked.reduce((sum, order) => sum + Number(order.total || 0), 0);
+      const overLimit = picked.length > batchLimit;
+      const disabled = picked.length < 2 || overLimit || picked.some(order => busy.has(Number(order.id)));
+      bar.innerHTML = `
+        <b>まとめ会計：${picked.length}件 ${yen(total)}</b>
+        ${seatBreakdown(orders, selected)}
+        ${overLimit ? `<p class="batch-limit">1回の会計は${batchLimit}件までです。${picked.length - batchLimit}件以上の選択を外してください。</p>` : ''}
+        <div class="batch-hint">同じ組は「組の未会計を選択」。別席のまとめ払いは対象の注文を選んでください（1回${batchLimit}件まで）。1件の注文を分けて払うことはできません。</div>
+        <div class="actions">
+          <button id="batch-clear" type="button">選択解除</button>
+          <button id="batch-cash" type="button" class="cash" ${disabled ? 'disabled' : ''}>現金でまとめ会計</button>
+          <button id="batch-paypay" type="button" class="pp" ${disabled ? 'disabled' : ''}>PayPay入金済み</button>
+        </div>`;
+      bar.querySelector('#batch-clear').onclick = () => {selected.clear(); render()};
+      bar.querySelector('#batch-cash').onclick = () => payBatch('cash');
+      bar.querySelector('#batch-paypay').onclick = () => payBatch('paypay');
+    }
+
     function render(){
       for(const id of selected)if(!orders.some(o=>Number(o.id)===id))selected.delete(id);
-      const bar=document.getElementById('batch-bar');bar.hidden=currentMode!=='pending';if(!bar.hidden){const xs=orders.filter(o=>selected.has(Number(o.id)));bar.innerHTML=`<b>まとめ会計：${xs.length}件 ${yen(xs.reduce((n,o)=>n+Number(o.total||0),0))}</b><div class="batch-hint">同じ組は「組の未会計を選択」。別席のまとめ払いは対象を一件ずつ選択してください。分割払いには対応していません。</div><div class="actions"><button id="batch-clear" type="button">選択解除</button><button id="batch-cash" type="button" class="cash" ${xs.length<2?'disabled':''}>現金でまとめ会計</button><button id="batch-paypay" type="button" class="pp" ${xs.length<2?'disabled':''}>PayPay入金済み</button></div>`;bar.querySelector('#batch-clear').onclick=()=>{selected.clear();render()};bar.querySelector('#batch-cash').onclick=()=>payBatch('cash');bar.querySelector('#batch-paypay').onclick=()=>payBatch('paypay')}
+      renderBatch();
       historyTools.classList.toggle('show',currentMode==='history');
       const list=currentMode==='history'?visibleHistory():orders;
       const total=list.reduce((sum,order)=>sum+Number(order.total||0),0);
@@ -134,7 +185,7 @@
       if(result.already_paid)throw Error('すでに'+paymentLabel(result.payment_method)+'で会計済みです。二重に受け取っていないか確認してください。');
       if(!result.ok||result.payment_method!==method||Number(result.total)!==Number(order.total))throw Error('会計結果を確認できません。本日会計済みで金額・支払方法を確認してください。');
       showToast(`${seat} ${amount}｜${paymentLabel(method)}会計を完了しました`,()=>undoPayment(id,{seat,amount,method}));await load()}catch(e){alert(e.message);await load()}finally{busy.delete(id);render()}}
-    async function payBatch(method){const xs=orders.filter(o=>selected.has(Number(o.id)));if(xs.length<2||xs.some(o=>busy.has(Number(o.id))))return;const lines=xs.map(o=>`${displaySeat(o)} / 注文 #${o.id} / ${yen(o.total)}`).join('\n'),total=yen(xs.reduce((n,o)=>n+Number(o.total||0),0)),early=xs.some(o=>o.status!=='served')?'【未提供の注文を含みます。厨房での提供確認を忘れないでください】\n\n':'';if(!confirm(`${early}${lines}\n\n合計 ${total} を${method==='cash'?'現金で受領':'PayPay側で入金確認'}しましたか？\n対象の席と注文番号を確認してOKを押してください。`))return;xs.forEach(o=>busy.add(Number(o.id)));render();try{await apiPost({action:'complete_batch_payment',order_ids:xs.map(o=>Number(o.id)),payment_method:method});selected.clear();showToast(`${xs.length}件 ${total}｜まとめ会計を完了しました`);await load()}catch(e){alert(e.message);await load()}finally{xs.forEach(o=>busy.delete(Number(o.id)));render()}}
+    async function payBatch(method){const xs=orders.filter(o=>selected.has(Number(o.id)));if(xs.length<2||xs.length>batchLimit||xs.some(o=>busy.has(Number(o.id))))return;const lines=xs.map(o=>`${displaySeat(o)} / 注文 #${o.id} / ${yen(o.total)}`).join('\n'),total=yen(xs.reduce((n,o)=>n+Number(o.total||0),0)),early=xs.some(o=>o.status!=='served')?'【未提供の注文を含みます。厨房での提供確認を忘れないでください】\n\n':'';if(!confirm(`${early}${lines}\n\n合計 ${total} を${method==='cash'?'現金で受領':'PayPay側で入金確認'}しましたか？\n対象の席と注文番号を確認してOKを押してください。`))return;xs.forEach(o=>busy.add(Number(o.id)));render();try{await apiPost({action:'complete_batch_payment',order_ids:xs.map(o=>Number(o.id)),payment_method:method});selected.clear();showToast(`${xs.length}件 ${total}｜まとめ会計を完了しました`);await load()}catch(e){alert(e.message);await load()}finally{xs.forEach(o=>busy.delete(Number(o.id)));render()}}
     async function undoPayment(id,known=null){if(busy.has(id))return;const order=known||orders.find(o=>Number(o.id)===id)||{},seat=known?.seat||displaySeat(order)||'注文 #'+id,amount=known?.amount||yen(order.total),method=known?.method||order.payment_method;const note=method==='paypay'?'\n\n重要：PayPayの返金は自動では行われません。これはMACHI ORDER上の会計表示だけを未会計へ戻します。':'\n\n現金の受け渡しは別途確認してください。';if(!confirm(`${seat} ${amount} の会計完了を取り消しますか？${note}`))return;busy.add(id);render();try{const result=await apiPost({action:'undo_payment',order_id:id});toast.classList.remove('show');showToast(result.external_refund_required?'未会計へ戻しました。PayPay返金は別途必要です':'未会計へ戻しました');await openMode('pending')}catch(e){alert(e.message);await load()}finally{busy.delete(id);render()}}
     toastAction.addEventListener('click',async()=>{if(!toastCallback)return;const action=toastCallback;toastCallback=null;toastAction.disabled=true;await action()});
     document.querySelectorAll('.tab').forEach(button => button.addEventListener('click', () => openMode(button.dataset.mode)));
