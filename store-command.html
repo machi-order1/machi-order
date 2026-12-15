@@ -3,8 +3,9 @@
 #focus-line{flex:1;min-width:0;font-size:15px;line-height:1.5;overflow-wrap:anywhere}
 #focus-edit{flex:none;width:44px;height:44px;padding:0;background:transparent;border:0;color:#315942;font:700 13px sans-serif;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 #focus-edit[hidden]{display:none}
-</style><link rel="stylesheet" href="/machi-design-system.css"><script src="/machi-ui-config.js"></script></head><body><main class=wrap><div class=eyebrow>MACHI ORDER · 長浜店</div><h1 id="motto">にこにこ、はきはき、きびきび。</h1>
+</style><link rel="stylesheet" href="/machi-design-system.css"><script src="/machi-ui-config.js"></script><link rel="stylesheet" href="/attendance-entry.css"><script defer src="/attendance-entry.js"></script></head><body><main class=wrap><div class=eyebrow>MACHI ORDER · 長浜店</div><h1 id="motto">にこにこ、はきはき、きびきび。</h1>
 <div id="focus-row"><span id="focus-line" aria-label="今日の心がけ"></span><button id="focus-edit" type="button" hidden>編集</button></div>
+<a class="punch-entry" data-attendance-entry href="/attendance-kiosk.html"><span>出勤・退勤の打刻</span><small>出勤したら、まず打刻</small></a>
 <style>
 #focus-panel{padding:0;width:min(94vw,560px);max-width:94vw;max-height:90vh;max-height:90dvh;border:none;border-radius:18px;color:#18352b;background:#fafaf7}
 #focus-panel::backdrop{background:#101e19aa}
@@ -186,5 +187,4 @@
 </main>
 <div class="wrap" style="padding-top:0"><a class="tile" href="/prep.html" style="display:block;min-height:auto"><div class="ico">⏱</div><b>仕込み・期限</b><span>先入れ先出し・期限・廃棄</span></a></div>
 <div class="wrap" style="padding-top:0"><a class="tile" href="/staff-management.html" style="display:block;min-height:auto"><div class="ico">👥</div><b>スタッフ名簿</b><span>給与・所属・入退社を管理</span></a></div>
-<div class="wrap" style="padding-top:0"><a class="tile" href="/attendance-kiosk.html?mode=trial" style="display:block;min-height:auto;background:#fff5f5;border-color:#f1b9bc"><div class="ico">⏱</div><b>店舗打刻</b><span>顔打刻の練習・勤務用PIN打刻</span></a></div>
 <nav class="mo-appnav"><a href="/store-command.html"><b>⌂</b>ホーム</a><a href="/kitchen.html"><b>🍳</b>厨房</a><a href="/today.html"><b>✓</b>今日</a><a href="/cashier.html"><b>¥</b>会計</a><a href="/staff.html"><b>☰</b>その他</a></nav><script>if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});(()=>{const b=document.getElementById('inquiry-count');async function check(){const t=localStorage.machi_access_token||localStorage.mo_staff_token;if(!t)return;try{const r=await fetch('https://tejglrlkaqolbghoagqj.supabase.co/rest/v1/website_inquiries?select=id&status=eq.new',{headers:{apikey:'sb_publishable_beZla85Y6Ngrx0hji9I9rg_FbcRSUoT',Authorization:'Bearer '+t}}),rows=r.ok?await r.json():[];b.classList.toggle('show',rows.length>0);b.textContent=rows.length>99?'99+':rows.length||''}catch{}}check();setInterval(check,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()})})();</script></body></html>
