@@ -157,3 +157,4 @@ await import("../tests/staff-setup.mjs");
 await import("../tests/hygiene.mjs");
 
 await import('../tests/guest-group-flow.mjs');
+await import('../tests/attendance-entry.mjs');

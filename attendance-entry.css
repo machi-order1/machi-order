@@ -1,0 +1,21 @@
+a.punch-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  min-height: 48px;
+  box-sizing: border-box;
+  padding: 10px 16px;
+  margin: 8px 0 12px;
+  border: 2px solid #a9bcb1;
+  border-radius: 12px;
+  background: #fff;
+  color: #173e2c;
+  font: 700 17px/1.3 -apple-system, sans-serif;
+  text-decoration: none;
+}
+.punch-entry small { font-size: 14px; visibility: hidden; }
+a.punch-entry.punch-due { color: #fff; background: #174b37; border-color: #174b37; }
+.punch-entry.punch-due small { visibility: visible; }
+a.punch-entry:focus-visible { outline: 3px solid #f59216; outline-offset: 2px; }

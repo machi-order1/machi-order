@@ -156,6 +156,7 @@
     <header class="top">
       <small>MACHI ORDER · ATTENDANCE</small>
       <h1>店舗打刻</h1>
+      <a id="return-kitchen" class="back" style="color:inherit" href="/store-command.html">店舗ホームに戻る</a>
       <p id="mode-notice"></p><div id="device">端末を確認しています…</div>
     </header>
     <main class="wrap">
@@ -602,14 +603,14 @@
               .forEach((b) => (b.disabled = false));
           }
         }
+        function showRegistrationLogin() {
+          $("#setup").classList.remove("hide");
+          $("#setup").innerHTML =
+            '<h2>店長による初回設定</h2><p>スタッフ名簿で名前・勤務店舗・打刻用の暗証番号を設定し、このタブレットを登録してください。</p><p><a href="/staff-management.html">スタッフ名簿を開く</a></p><a class="btn red" style="display:block;text-align:center;text-decoration:none" href="/login.html?next=/attendance-kiosk.html">ログインして端末を登録</a>';
+          $("#setup a.btn").href = "/login.html?next=" + encodeURIComponent("/attendance-kiosk.html" + (trial ? "?mode=trial" : ""));
+        }
         async function setup() {
-          if (!managerToken()) {
-            $("#setup").classList.remove("hide");
-            $("#setup").innerHTML =
-              '<h2>店長による初回設定</h2><p>スタッフ名簿で名前・勤務店舗・打刻用の暗証番号を設定し、このタブレットを登録してください。</p><p><a href="/staff-management.html">スタッフ名簿を開く</a></p><a class="btn red" style="display:block;text-align:center;text-decoration:none" href="/login.html?next=/attendance-kiosk.html">ログインして端末を登録</a>';
-            $("#setup a.btn").href = "/login.html?next=" + encodeURIComponent("/attendance-kiosk.html" + (trial ? "?mode=trial" : ""));
-            return;
-          }
+          if (!managerToken()) return showRegistrationLogin();
           try {
             const j = await api("GET", null, true);
             $("#setup").classList.remove("hide");
@@ -617,7 +618,8 @@
               .map((s) => `<option value="${s.id}">${esc(s.name)}</option>`)
               .join("");
           } catch (e) {
-            setMsg(e.message);
+            if (e.status === 401 || e.status === 403) showRegistrationLogin();
+            else setMsg(e.message);
           }
         }
         async function register() {
@@ -655,6 +657,9 @@
             roster = j.staff || [];
             if (trial) window.MachiArrivalReports?.registered(j.device_id);
             $("#device").textContent = j.device_name;
+            const kitchen = $("#return-kitchen");
+            kitchen.href = Number(j.store_id) === 2 ? "/kitchen.html?store=shirakibaru" : "/kitchen.html?store=nagahama";
+            kitchen.textContent = "厨房に戻る";
             showRoster(true);
           } catch (e) {
             if (e.status === 401) {
