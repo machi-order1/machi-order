@@ -93,3 +93,75 @@ if (process.env.GITHUB_ACTIONS === 'true') {
 }
 
 if(process.env.GITHUB_ACTIONS==='true') await import('./staff-focus-test.mjs');
+
+// Drive the cashier's checkboxes and refresh handler with local receipts only.
+if (process.env.GITHUB_ACTIONS === 'true' || process.env.CHROME_BIN) {
+  const {mkdtempSync, writeFileSync, rmSync} = await import('node:fs');
+  const {tmpdir} = await import('node:os');
+  const {join} = await import('node:path');
+  const {pathToFileURL} = await import('node:url');
+  const {execFileSync} = await import('node:child_process');
+
+  function setupReceipts() {
+    localStorage.setItem('machi_access_token', 'offline-fixture');
+    const receipt = (id, name) => ({id, total:1000, status:'served', dining_tables:{name}});
+    window.receipts = [receipt(1,'3番 A席'), receipt(2,'4番 A席'), receipt(3,'5番 A席'), receipt(4,'カウンター1番')];
+    window.posted = [];
+    window.fetch = async (_url, init) => {
+      if (init.method === 'POST') {
+        const body = JSON.parse(init.body);
+        posted.push(body);
+        window.receipts = receipts.filter(row => !body.order_ids.includes(row.id));
+        return Response.json({ok:true});
+      }
+      return Response.json({orders:receipts});
+    };
+    window.confirm = () => true;
+    window.alert = message => { throw Error(message) };
+  }
+
+  async function exerciseBatch() {
+    const get = id => document.getElementById(id);
+    const pick = id => document.querySelector('[data-pick="' + id + '"]').click();
+    const check = (condition, label) => { if (!condition) throw Error(label) };
+    try {
+      await load();
+      pick(1); pick(2); pick(3);
+      check(get('batch-bar').querySelectorAll('li').length === 3, 'three seats');
+      receipts.push({...receipts[0], id:5});
+      await load(true);
+      check(get('batch-bar').innerText.includes('選択 1件・未選択 1件'), 'pending extra order');
+      check(!document.querySelector('[data-pick="5"]').checked, 'extra order requires selection');
+      pick(5);
+      check(!get('batch-bar').querySelector('.has-pending'), 'extra order included');
+      for (let id = 6; id <= 22; id++) receipts.push({...receipts[1], id});
+      await load(true);
+      for (let id = 6; id <= 22; id++) pick(id);
+      check(get('batch-cash').disabled && get('batch-paypay').disabled, 'limit 21');
+      check(get('batch-bar').querySelector('.batch-limit').innerText.includes('1件以上'), 'limit explanation');
+      await payBatch('cash');
+      check(!posted.length, 'over-limit submit guard');
+      pick(22);
+      check(!get('batch-paypay').disabled && !get('batch-cash').disabled, 'limit 20');
+      await payBatch('paypay');
+      check(posted.length === 1 && posted[0].order_ids.length === 20, 'single batch');
+      check(receipts.map(row => row.id).join(',') === '4,22', 'only chosen receipts paid');
+      check(!get('batch-bar').querySelector('li'), 'cleared after payment');
+      document.body.dataset.batchTest = 'passed';
+    } catch (error) { document.body.dataset.batchTest = error.message }
+  }
+
+  const directory = mkdtempSync(join(tmpdir(), 'cashier-selection-'));
+  try {
+    const page = cashier.replace(/<script src="[^"]+"><\/script>|<link[^>]*>/g, '')
+      .replace('<head>', () => '<head><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'"><script>(' + setupReceipts + ')();' + read('order-list-sync.js') + '</script>')
+      .replace('</body>', () => '<script>(' + exerciseBatch + ')()</script></body>');
+    const path = join(directory, 'cashier.html');
+    writeFileSync(path, page);
+    const html = execFileSync(process.env.CHROME_BIN || 'google-chrome',
+      ['--headless', '--no-sandbox', '--user-data-dir='+join(directory,'profile'), '--virtual-time-budget=1000', '--dump-dom', pathToFileURL(path).href],
+      {encoding:'utf8', timeout:40000, maxBuffer:2000000});
+    assert.equal(html.match(/<body[^>]* data-batch-test="([^"]+)"/)?.[1], 'passed');
+    console.log('PASS multi-table cashier selection, extra orders, isolation and batch limits');
+  } finally { rmSync(directory, {recursive:true, force:true}) }
+}
