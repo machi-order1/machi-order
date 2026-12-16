@@ -1,0 +1,98 @@
+*{box-sizing:border-box}
+:root{color-scheme:light;--ink:#1c2d25;--sub:#56675c;--green:#21533d;--dark:#20392f;--line:#d5ddd4;--bg:#f3f4ef;--orange:#884616}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.35 -apple-system,BlinkMacSystemFont,"Noto Sans JP",sans-serif}
+button,select{font:inherit;color:inherit;touch-action:manipulation}
+button{cursor:pointer;background:white;border:1px solid var(--line);border-radius:6px}
+button:focus-visible,select:focus-visible{outline:3px solid #4284b5;outline-offset:1px}button:disabled{cursor:default;opacity:.5}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+header{height:59px;padding:0 19px;background:var(--dark);color:white;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.brand,.tools,.pages,.actionbar,.qtynote,.seatgroup{display:flex;align-items:center}
+.brand{gap:11px}.brand>b{font-size:27px;font-style:italic;letter-spacing:-2px;border-right:1px solid #76887c;padding-right:12px}.brand h1{margin:0;font-size:19px}.brand small{display:block;color:#d3dfd4;font-size:11px;letter-spacing:.06em}
+.tools{gap:8px}.tools .demo{font-size:12px;color:#ffe9b3;font-weight:700}.tools select,.tools button{background:#304b3e;color:white;border:1px solid #68816e;padding:6px;border-radius:5px;min-height:34px;font-size:13px}
+main{height:calc(100vh - 59px);height:calc(100dvh - 59px);padding:12px 15px;display:flex;flex-direction:column;gap:13px}
+.sources{background:white;border:1px solid var(--line);border-radius:9px;padding:8px 10px;display:flex;align-items:center;justify-content:space-between;gap:9px}
+#seats,#channels{display:flex;gap:8px;align-items:center}.seatgroup{align-items:flex-start;flex-direction:column;gap:4px}.seatgroup small,.channel small{font-weight:700;font-size:11px;color:var(--sub)}.seats{display:flex;gap:2px}
+.seat{font-weight:750;font-size:13px;border-radius:4px;padding:2px 0;min-width:23px;background:#e8f0e9;color:#244936;border:1px solid #ccdbcf}
+.seat.wait{background:#f7e7cc;border-color:#e9c49a;color:#793900}.seat.clear{background:#f4f5f2;color:#717970}.seat[aria-current=true]{background:var(--green);color:white}
+.channel{display:grid;gap:3px;font-size:12px;white-space:nowrap;padding:4px 7px;border:1px solid var(--line);border-radius:5px;text-align:left;background:#fafbf8}
+.channel b{font-size:13px}.channel.off{border-style:dashed}
+.sr{top:0;left:0}
+.tools select{color:#20392f;background:#f3f6ee}
+.seat{min-height:28px;min-width:26px}
+.board-controls{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.modes{display:flex;align-items:center;border:1px solid var(--line);background:#e9ede6;border-radius:9px;padding:3px;gap:2px}
+.modes button,.history{font-weight:700;min-height:38px}
+.modes button{background:transparent;border:0;padding:7px 20px}
+.modes [aria-pressed=true],.history[aria-pressed=true]{background:var(--green);color:white}
+.history{font-size:13px;padding:6px 13px}
+.board{display:grid;grid-template-columns:minmax(0,1fr);flex:1;min-height:0;gap:12px}
+.board.split{grid-template-columns:repeat(2,minmax(0,1fr))}
+.lane{min-width:0;min-height:0;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:9px;background:#ecf0e9;padding:8px}
+.lane-wait{background:#f6f1e8;border-color:#e1d9c9}
+.lane-head,.t-line,.panel-total,.detail-nav,.bill-total,.receipt-heading,.receipt-order li,.qtynote{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.lane-head{min-height:40px;padding:0 3px 7px}.lane h2{margin:0;font-size:19px}.lane h2 small{color:var(--sub);font-size:13px;white-space:nowrap}
+.panel-total{align-items:baseline;flex-wrap:wrap;justify-content:flex-end;column-gap:5px;row-gap:0;color:#65441c}
+.panel-total small{font-size:12px}.panel-total b{font-size:19px}
+.ticket-grid{flex:1;min-height:0;display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));grid-template-rows:repeat(var(--rows),minmax(0,1fr));gap:5px;align-content:start}
+.empty{grid-column:1/-1;color:var(--sub);font-size:14px}
+.ticket{position:relative;display:flex;min-height:0;min-width:0;flex-direction:column;justify-content:center;align-items:stretch;text-align:left;overflow:hidden;border:1px solid #cdd7cc;border-left:4px solid #acbcae;padding:4px 8px;gap:2px;background:#fff}
+.lane-wait .ticket{border-color:#dbcdb8;border-left-color:#c98b44}
+.ticket.delivery{border-left-color:#647b9b}.ticket.take{border-left-color:#aa7943}
+.ticket strong,.ticket .items{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.ticket strong{font-size:clamp(15px,1.55vw,22px);line-height:1.22}
+.ticket .items{font-size:clamp(12px,1.08vw,16px);color:#45574b}
+.ticket time{font-size:11px;color:var(--sub);font-weight:650}
+.count,.card-flag{font-size:11px;color:#853e11;font-weight:750}
+.amount,.panel-total b,.bill-total strong,.receipt-order strong{font-variant-numeric:tabular-nums}
+.ticket .amount{font-size:clamp(19px,2vw,27px);line-height:1.1;color:#533b20}
+.add-on{font-size:10px;color:#69553e}
+.pages{justify-content:center;gap:6px;margin-top:4px;font-size:12px}.pages button{padding:4px 9px}
+.detail{width:min(550px,calc(100vw - 32px));max-width:100%;padding:16px;border:1px solid #c7d3c5;background:#fff;color:var(--ink);border-radius:12px;max-height:calc(100dvh - 32px);overflow:hidden}
+.detail[open]{display:flex;flex-direction:column;gap:10px}
+.detail::backdrop{background:rgba(21,40,30,.42)}
+.detail-nav{flex:none}.detail-nav>b{color:var(--green);font-size:13px}
+.back-to-orders{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:48px;padding:0 16px;border:1px solid var(--green);border-radius:9px;background:var(--green);color:white;font-size:16px;font-weight:700;white-space:nowrap}
+.back-to-orders::before{content:"";width:8px;height:8px;border:solid currentColor;border-width:0 0 2px 2px;transform:rotate(45deg)}
+.detail-body{display:flex;flex-direction:column;gap:7px;overflow-y:auto;min-height:0}
+.detail h2{font-size:22px;margin:0}.desc,.helper{font-size:13px;color:var(--sub);margin:0}
+.progress{height:4px;flex:none;background:#e7eae3;border-radius:3px;overflow:hidden}.progress i{display:block;height:100%;background:var(--green)}
+.detail-list{display:grid;gap:4px}.line{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:4px}
+.food{min-height:47px;text-align:left;padding:6px 8px;background:#fff9ee;border-color:#e3ccad}
+.food b{font-size:16px}.food .hint{display:block;font-size:12px;color:#685948}.food .remaining{color:var(--orange);font-size:12px;font-weight:800}
+.food.done{background:#edf2ed;border-color:#d6dfd5;color:#53645a;opacity:1}.food.done .remaining{color:#53645a}.undo{font-size:12px}
+.bill-total{background:#edf3ee;border-radius:8px;padding:10px 12px;color:var(--green)}.bill-total strong{font-size:27px}
+.receipt-order ul{list-style:none;margin:0;padding:0}.receipt-heading{padding:5px 0;font-size:12px;color:var(--sub)}
+.receipt-heading button{font-size:12px;padding:4px 6px}
+.receipt-order li{padding:6px 2px;border-bottom:1px solid #e6eae4}
+.receipt-order li small{display:block;color:var(--sub);font-size:12px}
+.payment{flex:none;margin-top:auto;padding-top:8px;border-top:1px solid var(--line)}.paystatus{font-size:13px;margin:0 0 4px;font-weight:700}
+.actionbar{gap:5px}.actionbar button{flex:1;min-height:42px;font-size:14px;padding:4px}.actionbar .primary{background:var(--green);color:white;font-weight:700}
+@media(max-width:819px),(max-height:559px){
+  header{height:50px;padding:0 9px}.brand>b,.brand small{display:none}.brand h1{font-size:16px}
+  .tools{gap:4px}.tools select,.tools button{font-size:11px}.tools .demo{font-size:10px}
+  main{height:calc(100dvh - 50px);padding:7px;gap:6px}
+  .sources{flex-direction:column;align-items:stretch;gap:6px;padding:6px}#seats,#channels{justify-content:space-between;gap:2px}
+  .seatgroup small,.channel small{font-size:10px}.seat{min-width:17px;min-height:22px;font-size:11px}
+  .channel{flex:1;display:flex;align-items:center;justify-content:space-between;padding:2px 4px}.channel b{font-size:11px}
+  .modes button{padding:4px 11px;font-size:13px}.history{font-size:12px;padding:4px 8px}.modes button,.history{min-height:34px}
+  .board{gap:5px}.lane{padding:4px}.lane h2{font-size:16px}.lane h2 small{font-size:11px}
+  .lane-head{min-height:36px}.split .lane-head{align-items:flex-start;flex-direction:column;justify-content:center;gap:1px;min-height:53px}
+  .panel-total small{font-size:10px}.panel-total b{font-size:15px}.ticket{padding:4px 5px}.ticket strong{font-size:15px}
+  .ticket .amount{font-size:20px}.ticket-grid{gap:4px}
+  .detail{width:100%;height:100%;height:100dvh;max-height:100dvh;max-width:100%;margin:0;border:0;border-radius:0;padding:14px}
+}
+@media(max-height:559px){.sources{display:none}.ticket-grid{grid-template-rows:repeat(var(--rows),minmax(0,1fr))}.ticket .add-on,.ticket .card-flag{display:none}}
+.bill-total small{display:block;font-weight:400;font-size:12px}
+.pay-modes,.payers,.tender-methods{display:flex;gap:5px}
+.pay-modes button,.payers button,.tender-methods button{flex:1;font-weight:650;min-height:40px}
+.pay-modes,.tender-methods{background:#eef2ec;padding:3px;border-radius:8px}
+.pay-modes button,.tender-methods button{border-color:transparent;background:transparent}
+.pay-modes [aria-pressed=true],.payers [aria-pressed=true],.tender-methods [aria-pressed=true]{background:var(--green);color:white}
+.payers small{display:block;font-size:10px}.detail h3{font-size:15px;margin:5px 0 0}
+.pick-lines,.tender-history ul{list-style:none;margin:0;padding:0}
+.pick-lines li,.tender-history li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 1px;border-bottom:1px solid var(--line)}
+.pick-lines small,.tender-history small{display:block;color:var(--sub);font-size:12px}
+.qty-picker{display:flex;align-items:center;gap:5px}.qty-picker button{width:40px;height:40px;font-weight:700}
+.qty-picker output{min-width:18px;text-align:center;font-variant-numeric:tabular-nums}
+.tender-history{margin:3px 0;font-size:13px}.tender-history p{margin:4px 0}.tender-history summary{padding:6px 0;color:var(--green);cursor:pointer;font-weight:700}
+.tender-form{width:100%;display:grid;gap:6px}.tender-methods button{min-height:35px}
