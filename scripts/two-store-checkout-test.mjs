@@ -104,8 +104,9 @@ if (process.env.GITHUB_ACTIONS === 'true' || process.env.CHROME_BIN) {
 
   function setupReceipts() {
     localStorage.setItem('machi_access_token', 'offline-fixture');
-    const receipt = (id, name) => ({id, total:1000, status:'served', dining_tables:{name}});
+    const receipt = (id, name, total=1000) => ({id, total, status:'served', dining_tables:{name}});
     window.receipts = [receipt(1,'3番 A席'), receipt(2,'4番 A席'), receipt(3,'5番 A席'), receipt(4,'カウンター1番')];
+    window.makeReceipt = receipt;
     window.posted = [];
     window.fetch = async (_url, init) => {
       if (init.method === 'POST') {
@@ -147,6 +148,20 @@ if (process.env.GITHUB_ACTIONS === 'true' || process.env.CHROME_BIN) {
       check(posted.length === 1 && posted[0].order_ids.length === 20, 'single batch');
       check(receipts.map(row => row.id).join(',') === '4,22', 'only chosen receipts paid');
       check(!get('batch-bar').querySelector('li'), 'cleared after payment');
+      // Two counter guests pay together. The next party uses the same seat name.
+      receipts.push(makeReceipt(23, 'カウンター2番', 1200));
+      await load(true);
+      pick(4); pick(23);
+      let confirmation;
+      window.confirm = message => { confirmation = message; return true };
+      await payBatch('cash');
+      check(confirmation.includes('カウンター1番') && confirmation.includes('カウンター2番') && confirmation.includes('合計 ¥2,200'), 'counter confirmation');
+      check(posted.length === 2 && posted[1].payment_method === 'cash' && posted[1].order_ids.join(',') === '4,23', 'counter pair selected once');
+      receipts.push(makeReceipt(24, 'カウンター1番', 800));
+      await load(true);
+      check(document.querySelector('[data-pick="24"]')?.checked === false, 'next counter guest starts unselected');
+      check(!document.querySelector('[data-pick="4"]') && !document.querySelector('[data-pick="23"]'), 'previous counter receipts cleared');
+      check(receipts.map(row=>row.id).join(',') === '22,24', 'unrelated receipt remains open');
       document.body.dataset.batchTest = 'passed';
     } catch (error) { document.body.dataset.batchTest = error.message }
   }
@@ -162,6 +177,6 @@ if (process.env.GITHUB_ACTIONS === 'true' || process.env.CHROME_BIN) {
       ['--headless', '--no-sandbox', '--user-data-dir='+join(directory,'profile'), '--virtual-time-budget=1000', '--dump-dom', pathToFileURL(path).href],
       {encoding:'utf8', timeout:40000, maxBuffer:2000000});
     assert.equal(html.match(/<body[^>]* data-batch-test="([^"]+)"/)?.[1], 'passed');
-    console.log('PASS multi-table cashier selection, extra orders, isolation and batch limits');
+    console.log('PASS multi-table cashier selection, extra orders, isolation, batch limits and counter 1+2 checkout');
   } finally { rmSync(directory, {recursive:true, force:true}) }
 }
