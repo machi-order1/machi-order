@@ -136,7 +136,9 @@ details[open] summary{padding-bottom:4px}
     find('.state').textContent = !last ? '未記録' : last.passed ? '記録済み' : '異常あり';
     if (last) card.classList.add(last.passed ? 'ok' : 'issue');
     const value = last?.value_text ? last.value_text + (temp ? ' ℃' : '') : '';
-    find('.small').textContent = last ? [clock(last.checked_at),value,last.note].filter(Boolean).join('　') : t.expected_value || '';
+    const guidance = !last || t.name === '手洗い・身だしなみ' ? t.expected_value : '';
+    const lastResult = last ? [clock(last.checked_at), value, last.note].filter(Boolean).join('　') : '';
+    find('.small').textContent = [guidance, lastResult].filter(Boolean).join('\n');
     find('summary').textContent = last ? '再点検を記録' : '点検結果を入力';
     find('details').open = !last;
     find('.degrees').hidden = !temp;

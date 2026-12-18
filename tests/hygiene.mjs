@@ -8,8 +8,10 @@ const read = path => readFileSync(new URL('../'+path,import.meta.url),'utf8');
 const page = read('hygiene.html');
 assert(!page.includes('type=\'password\'') && !page.includes('saveToken') && !page.includes('アクセストークン'));
 assert(read('store-command.html').includes('id="hygiene-summary"'));
+const handGuidance = ['入店後は速やかに手を洗う','制服（151Ｔシャツ）とエプロンを着用する','髪を結ぶか、キャップをかぶるか、頭にタオルを巻く'].join('\n');
 const templates = [1,2].flatMap(store_id => ['冷蔵庫温度','冷凍庫温度','手洗い・身だしなみ','調理台・器具清掃','トイレ清掃','食材期限確認']
-  .map((name,i)=>({store_id,id:10*store_id+i,name,active:store_id!==1||i!==4,required:true,category:i<2?'temperature':'cleaning',sort_order:i})));
+  .map((name,i)=>({store_id,id:10*store_id+i,name,active:store_id!==1||i!==4,required:true,category:i<2?'temperature':'cleaning',sort_order:i,
+    expected_value:name==='手洗い・身だしなみ'?handGuidance:''})));
 const records = [];
 const tables = { hygiene_check_templates:templates, hygiene_checks:records, store_memberships:[1,2].map(store_id=>({store_id,user_id:'staff1',role:'staff',active:true})) };
 let handler, user={id:'staff1'}, offline=false;
@@ -84,7 +86,9 @@ if (process.env.GITHUB_ACTIONS==='true') {
           if(!url.includes('store_id='+fixture.store_id))throw Error('wrong store');
           if(!opts.body)return new Response(JSON.stringify(fixture));
           const body=JSON.parse(opts.body);
-          if(body.store_id!==fixture.store_id||body.value_text!=='-12.3')throw Error('bad save');
+          const template=fixture.templates.find(t=>t.id===body.template_id);
+          if(body.store_id!==fixture.store_id||!template)throw Error('bad store or template');
+          if(template.category==='temperature'&&body.value_text!=='-12.3')throw Error('bad temperature');
           return new Response(JSON.stringify({...fixture,ok:true,check:{...body,id:55,checked_at:new Date().toISOString()}}));
         };
       </script>`;
@@ -100,6 +104,17 @@ if (process.env.GITHUB_ACTIONS==='true') {
           cards[0].querySelector('.pass').click();
           await wait();
           if(!document.querySelector('article.ok')||cards[1].querySelector('input').value!=='-14')throw Error('save');
+          const handCard=()=>Array.from(document.querySelectorAll('article')).find(card=>card.querySelector('h2').textContent==='手洗い・身だしなみ');
+          const guidance=${JSON.stringify(handGuidance)};
+          if(handCard().querySelector('.small').innerText!==guidance)throw Error('missing guidance before check');
+          const passed=fixture.store_id===1;
+          const note=passed?'全項目確認':'エプロンを着用して再確認';
+          handCard().querySelector('textarea').value=note;
+          handCard().querySelector(passed?'.pass':'.report').click();
+          await wait();
+          const recorded=handCard();
+          const summary=recorded.querySelector('.small').innerText;
+          if(!recorded.classList.contains(passed?'ok':'issue')||!summary.includes(guidance)||!summary.includes(note))throw Error('missing guidance or result after check');
           parent.document.body.setAttribute('data-pass-'+innerWidth,'yes');
         })();
       </script>`;
