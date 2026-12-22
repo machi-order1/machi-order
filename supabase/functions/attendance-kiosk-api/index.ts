@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.95.0";
 import { managerRequests, staffRequests } from "./requests.ts";
 import { faceAction } from "./faces.ts";
+import { MODEL } from "./face-match.js";
 import { submitArrivalReport, manageArrivalReports } from "./arrival-reports.ts";
 import { trialAttendance } from "./trial.ts";
 
@@ -45,6 +46,7 @@ Deno.serve(async (req: Request) => {
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
     );
     const authorization = req.headers.get("Authorization") || "";
+    let personalUserId: string | null = null;
     let manager: any = null,
       companyId = 0,
       companyStoreIds: number[] = [];
@@ -57,6 +59,7 @@ Deno.serve(async (req: Request) => {
       const {
         data: { user },
       } = await uc.auth.getUser();
+      personalUserId = user?.id || null;
       if (user) {
         const { data: memberships } = await sb
           .from("store_memberships")
@@ -134,7 +137,7 @@ Deno.serve(async (req: Request) => {
           store_id: device.store_id,
           device_id: device.id,
           device_name: device.device_name,
-          staff: [],
+          staff: [], has_registered_faces: false,
         });
       const { data: staff } = await sb
         .from("staff_roster")
@@ -146,11 +149,17 @@ Deno.serve(async (req: Request) => {
         .from("staff_kiosk_credentials")
         .select("staff_id")
         .in("staff_id", ids);
+      const activeIds = (staff || []).map((x: any) => x.id);
+      const faces = activeIds.length ? await sb.from("staff_face_templates")
+        .select("staff_id", { count: "exact", head: true }).in("staff_id", activeIds).eq("model", MODEL)
+        : { count: 0, error: null };
+      if (faces.error) throw faces.error;
       const ready = new Set((credentials || []).map((x: any) => x.staff_id));
       return out({
         store_id: device.store_id,
         device_id: device.id,
         device_name: device.device_name,
+        has_registered_faces: (faces.count || 0) > 0,
         staff: (staff || []).filter((x: any) => ready.has(x.id)),
       });
     }
@@ -272,6 +281,26 @@ Deno.serve(async (req: Request) => {
     }
 
     if (!device) return out({ error: "この端末は未登録です" }, 401);
+    if (["face_self_profile", "face_self_enroll", "face_self_delete"].includes(action)) {
+      if (!personalUserId) return out({ error: "顔登録には本人の店舗アカウントでログインしてください" }, 401);
+      const { data: assignment, error } = await sb.from("staff_store_assignments")
+        .select("staff_id,staff_roster!inner(id,display_name,auth_user_id,active)")
+        .eq("store_id", device.store_id).eq("active", true)
+        .eq("staff_roster.auth_user_id", personalUserId).eq("staff_roster.active", true).maybeSingle();
+      if (error) throw error;
+      if (!assignment || (b.staff_id != null && assignment.staff_id !== b.staff_id))
+        return out({ error: "この店舗の本人名簿に紐づく個人アカウントを使ってください。暗証番号でも顔登録できます。" }, 403);
+      const id = assignment.staff_id;
+      if (action === "face_self_profile") {
+        const { data: registered, error: readError } = await sb.from("staff_face_templates")
+          .select("staff_id").eq("staff_id", id).eq("model", MODEL).maybeSingle();
+        if (readError) throw readError;
+        return out({ person: { id, display_name: (assignment.staff_roster as any).display_name }, enrolled: !!registered });
+      }
+      const result = await faceAction(sb, { ...b, action: action === "face_self_enroll" ? "face_enroll" : "face_delete" }, device, id);
+      const { status, ...body } = result;
+      return out(body, status || 200);
+    }
     if (action === "arrival_report_submit") {
       const result = await submitArrivalReport(sb, b, device);
       return out(result.body, result.status);
