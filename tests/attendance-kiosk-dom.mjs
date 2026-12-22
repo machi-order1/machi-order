@@ -9,7 +9,7 @@ const faceScript = fs.readFileSync(new URL('../attendance-face.js',import.meta.u
 const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms));
 async function until(check) {for(let i=0;i<300;i++){if(check())return;await sleep(10);}throw Error('UI did not reach expected state');}
 async function fixture(mode='match') {
-  const dom=new JSDOM(html,{url:'https://kiosk.test/attendance-kiosk.html' + (['refresh-failed','work-match','work-retry','no-staff'].includes(mode)?'':'?mode=trial'),runScripts:'outside-only'});
+  const dom=new JSDOM(html,{url:'https://kiosk.test/attendance-kiosk.html' + (['refresh-failed','work-match','work-retry','no-staff','first-enroll'].includes(mode)?'':'?mode=trial'),runScripts:'outside-only'});
   const w=dom.window,$=id=>w.document.getElementById(id),calls=[];let stops=0,statuses=0;
   w.localStorage.machi_kiosk_token='test-device';w.AbortController=AbortController;
   // Time-bound failure paths run quickly without altering production timing.
@@ -19,10 +19,18 @@ async function fixture(mode='match') {
   w.faceapi={nets:{tinyFaceDetector:{loadFromUri:async()=>{}},faceLandmark68TinyNet:{loadFromUri:async()=>{}},faceRecognitionNet:{loadFromUri:async()=>{}}},TinyFaceDetectorOptions:class{},detectAllFaces(){return {withFaceLandmarks(){return {withFaceDescriptors:()=>mode==='slow'?new Promise(()=>{}):Promise.resolve([{descriptor}])};}};}};
   Object.defineProperty(w.navigator,'mediaDevices',{value:{getUserMedia:async()=>{if(mode==='denied')throw Error('camera denied');return {getTracks:()=>[{stop(){stops++;}}]};}}});
   $('face-video').play=async()=>{};
+  let registered=false;
   w.fetch=async(url,options={})=>{
+    if(String(url).includes('/auth/v1/token')) return {ok:true,json:async()=>({access_token:'synthetic-identity'})};
     const b=options.body?JSON.parse(options.body):{};calls.push(b);
     const reply=(body,status=200)=>({ok:status<400,status,json:async()=>body});
-    if(options.method==='GET')return reply({device_name:'テスト端末',staff:mode==='no-staff'?[]:[...(mode.startsWith('work-')?[{id:2,display_name:'別のスタッフ'}]:[]),{id:1,display_name:'試験スタッフ'}]});
+    if(options.method==='GET')return reply({device_name:'テスト端末',has_registered_faces:mode==='first-enroll'?registered:undefined,staff:['first-enroll','no-staff'].includes(mode)?[]:[...(mode.startsWith('work-')?[{id:2,display_name:'別のスタッフ'}]:[]),{id:1,display_name:'試験スタッフ'}]});
+    if (b.action?.startsWith('face_self_')) {
+      assert.equal(options.headers.Authorization,'Bearer synthetic-identity');
+      assert.equal(options.headers['x-kiosk-token'],'test-device');
+      if(b.action==='face_self_profile') return reply({person:{id:1,display_name:'試験スタッフ'},enrolled:false});
+      if(b.action==='face_self_enroll') { assert.equal(b.consent,true); assert.equal(b.descriptors.length,3); registered=true; return reply({ok:true}); }
+    }
     if (mode==='immediate-pin' && b.action==='face_begin') await sleep(80);
     if(b.action==='face_begin')return reply({attempt_id:'attempt',started_at:new Date().toISOString()});
     if(b.action==='face_identify')return reply({ok:true,person:['no-match','manual','refresh-failed'].includes(mode)?null:{id:1,display_name:'試験スタッフ'}});
@@ -34,7 +42,7 @@ async function fixture(mode='match') {
     return reply({ok:true});
   };
   w.eval(faceScript);w.eval(inline);
-  await until(()=>$('staff').children.length>0);
+  await until(()=>$('device').textContent==='テスト端末');
   return {w,$,calls,dom,stops:()=>stops};
 }
 for (const mode of ['match','no-match','slow','denied']) {
@@ -52,7 +60,7 @@ for (const mode of ['match','no-match','slow','denied']) {
       f.$('lock').click();
       f.w.document.querySelector('.person').click();f.$('pin').value='1234';f.$('open').click();
       await until(()=>!f.$('actions').classList.contains('hide'));
-      f.$('face-enroll').click();assert.match(f.$('face-message').textContent,/同意/);
+      f.$('face-enroll').click();assert.match(f.$('enroll-message').textContent,/同意/);
       f.$('face-consent').checked=true;f.$('face-enroll').click();
       await until(()=>f.calls.some(x=>x.action==='face_enroll'));
       const b=f.calls.find(x=>x.action==='face_enroll');assert.equal(b.descriptors.length,3);assert.equal('photo' in b,false);
@@ -94,9 +102,28 @@ for (const mode of ['work-match','work-retry']) {
 const empty=await fixture('no-staff');
 try {
   assert.equal(empty.$('face-panel').classList.contains('hide'),true);
-  assert.match(empty.$('staff').textContent,/店舗打刻用の暗証番号/);
+  assert.equal(empty.$('registration').classList.contains('hide'),false);
   assert.equal(empty.calls.some(x=>x.action==='face_begin'),false);
 } finally {empty.dom.window.close();}
+const fresh=await fixture('first-enroll');
+try {
+  const {w,$,calls}=fresh;
+  $('registration-start').click();
+  $('registration-email').value='example@example.invalid'; $('registration-password').value='synthetic-only';
+  $('registration-login').dispatchEvent(new w.Event('submit',{cancelable:true}));
+  await until(()=>!$('face-settings').classList.contains('hide'));
+  assert.match($('enroll-name').textContent,/試験スタッフ/);
+  assert.equal($('registration-password').value,'');
+  $('face-consent').checked=true; $('face-enroll').click();
+  await until(()=>!$('actions').classList.contains('hide'));
+  assert.ok(calls.some(x=>x.action==='face_self_enroll'));
+  assert.match($('detail').textContent,/試験スタッフ/);
+  assert.equal(calls.some(x=>x.action==='clock_in'),false);
+  $('clock-in').click();
+  await until(()=>$('state').textContent==='打刻完了');
+  assert.equal(calls.filter(x=>x.action==='clock_in').length,1);
+  assert.equal(w.localStorage.machi_access_token,undefined);
+} finally { fresh.dom.window.close(); }
 const f=await fixture('refresh-failed');
 try {
   assert.equal(f.calls.filter(x=>x.action==='face_begin').length,1);
