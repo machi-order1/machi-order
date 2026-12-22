@@ -1,7 +1,7 @@
 /* Face-assisted attendance on a registered store device. */
 (() => {
   const MODEL = 'face-api-0.22.2-recognition-v1';
-  let api, identify, credentials, onStart, stream, generation = 0, attempt = null, pendingStart = null, firstStart = null, visit = 0, loading;
+  let api, identify, credentials, onStart, saveFace, registrationDone, stream, generation = 0, attempt = null, pendingStart = null, firstStart = null, visit = 0, loading;
   const el = id => document.getElementById(id);
   const say = text => { el('face-message').textContent = text; };
   function stop() {
@@ -62,10 +62,17 @@
     }
     throw Error('timeout');
   }
-  async function fallback(reason = 'manual') {
+  function cameraHelp(error) {
+    if (error?.name === 'NotAllowedError') return 'カメラの使用を許可してから、もう一度お試しください。';
+    if (!navigator.mediaDevices?.getUserMedia) return 'この画面ではカメラを使用できません。端末を登録したSafariで開いてください。';
+    if (error?.message === 'model_unavailable') return '顔認証の準備ができませんでした。通信を確認して再試行してください。';
+    if (error?.message === 'multiple_faces') return '1人だけがカメラに映るようにしてください。';
+    return 'カメラに顔全体が映る位置で、もう一度お試しください。';
+  }
+  async function fallback(reason = 'manual', error) {
     const id = attempt;
     stop();
-    say('顔を確認できなくても打刻できます。名前を選び、PINを入力してください。');
+    say((error ? cameraHelp(error) + ' ' : '') + '顔を確認できなくても、暗証番号を設定済みの方は名前とPINで打刻できます。');
     if (id) api('POST', { action: 'face_fallback', attempt_id: id, reason }).catch(() => {
       say('名前とPINで打刻してください。顔確認の履歴は通信状況により未保存です。');
     });
@@ -85,11 +92,7 @@
         });
       }
       if (!firstStart) firstStart = pendingStart.catch(() => null);
-      await pendingStart;
-      if (g !== generation) return;
-      await deadline(models(), 12000, 'model_unavailable');
-      if (g !== generation) return;
-      await camera(g);
+      await Promise.all([camera(g), pendingStart, deadline(models(), 12000, 'model_unavailable')]);
       if (g !== generation) return;
       say('正面を向いてください。顔の確認は約3秒で切り替わります。');
       const descriptor = await sample(g);
@@ -103,24 +106,27 @@
     } catch (error) {
       if (g !== generation) return;
       if (!attempt) pendingStart = null;
-      await fallback(['timeout','multiple_faces','model_unavailable'].includes(error.message) ? error.message : 'camera_unavailable');
+      await fallback(['timeout','multiple_faces','model_unavailable'].includes(error.message) ? error.message : 'camera_unavailable', error);
     }
   }
   async function enroll() {
     if (!el('face-consent').checked) {
-      say('登録内容を確認し、同意にチェックしてください。PINだけでも利用できます。'); return;
+      el('enroll-message').textContent = '登録内容を確認し、同意にチェックしてください。'; return;
     }
     const auth = credentials();
     if (!auth) return;
     stop(); const g = generation;
     el('face-panel').hidden = false;
     el('face-panel').classList.remove('hide');
+    el('enroll-message').textContent = '';
+    el('camera-title').textContent = '顔登録用カメラ';
+    el('camera-guide').hidden = true;
+    el('face-start').hidden = el('face-cancel').hidden = true;
     el('face-enroll').disabled = true;
-    say('顔登録を準備しています。');
+    el('face-panel').scrollIntoView?.({ block: 'start' });
+    say('カメラの使用を許可し、正面を向いてください。');
     try {
-      await deadline(models(), 12000, 'model_unavailable');
-      if (g !== generation) return;
-      await camera(g);
+      await Promise.all([camera(g), deadline(models(), 12000, 'model_unavailable')]);
       const descriptors = [];
       for (let i = 0; i < 3; i++) {
         if (g !== generation) return;
@@ -129,25 +135,32 @@
         await new Promise(resolve => setTimeout(resolve, 300));
       }
       if (g !== generation) return;
-      await api('POST', { action: 'face_enroll', ...auth, consent: true, model: MODEL, descriptors });
+      const result = await saveFace('face_enroll', { ...auth, consent: true, model: MODEL, descriptors });
+      if (!result?.ok) throw Error('登録結果を確認できませんでした。');
       if (g !== generation) return;
-      stop(); say('顔の特徴データを登録しました。顔写真は保存していません。');
+      stop(); await registrationDone(true);
     } catch (error) {
       if (g !== generation) return;
-      stop(); say('登録できませんでした。PIN打刻はそのまま使えます。' + (error.status ? error.message : 'カメラ・明るさ・通信を確認してください。'));
+      stop();
+      const message = '登録できませんでした。' + (error.status ? error.message : cameraHelp(error));
+      say(message); el('enroll-message').textContent = message;
     }
   }
   window.MachiFace = {
     init(options) {
-      ({ api, identify, credentials, onStart } = options);
+      ({ api, identify, credentials, onStart, saveFace, registrationDone } = options);
       el('face-start').onclick = start;
       el('face-cancel').onclick = () => fallback();
       el('face-enroll').onclick = enroll;
       el('face-delete').onclick = async () => {
         const auth = credentials(); if (!auth) return;
         stop();
-        try { await api('POST', { action: 'face_delete', ...auth }); say('顔の登録を削除しました。PINで打刻できます。'); }
-        catch (error) { say('削除できませんでした。' + error.message); }
+        if (!window.confirm('本人の顔登録を削除しますか？')) return;
+        const g = generation;
+        try {
+          const result = await saveFace('face_delete', auth);
+          if (g === generation && result.ok) await registrationDone(false);
+        } catch (error) { if (g === generation) el('enroll-message').textContent = '削除できませんでした。' + error.message; }
       };
       document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
       window.addEventListener('pagehide', stop);
