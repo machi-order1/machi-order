@@ -9,7 +9,7 @@ const faceScript = fs.readFileSync(new URL('../attendance-face.js',import.meta.u
 const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms));
 async function until(check) {for(let i=0;i<300;i++){if(check())return;await sleep(10);}throw Error('UI did not reach expected state');}
 async function fixture(mode='match') {
-  const dom=new JSDOM(html,{url:'https://kiosk.test/attendance-kiosk.html' + (mode==='refresh-failed'?'':'?mode=trial'),runScripts:'outside-only'});
+  const dom=new JSDOM(html,{url:'https://kiosk.test/attendance-kiosk.html' + (['refresh-failed','work-match','work-retry','no-staff'].includes(mode)?'':'?mode=trial'),runScripts:'outside-only'});
   const w=dom.window,$=id=>w.document.getElementById(id),calls=[];let stops=0,statuses=0;
   w.localStorage.machi_kiosk_token='test-device';w.AbortController=AbortController;
   // Time-bound failure paths run quickly without altering production timing.
@@ -22,7 +22,7 @@ async function fixture(mode='match') {
   w.fetch=async(url,options={})=>{
     const b=options.body?JSON.parse(options.body):{};calls.push(b);
     const reply=(body,status=200)=>({ok:status<400,status,json:async()=>body});
-    if(options.method==='GET')return reply({device_name:'テスト端末',staff:[{id:1,display_name:'試験スタッフ'}]});
+    if(options.method==='GET')return reply({device_name:'テスト端末',staff:mode==='no-staff'?[]:[...(mode.startsWith('work-')?[{id:2,display_name:'別のスタッフ'}]:[]),{id:1,display_name:'試験スタッフ'}]});
     if (mode==='immediate-pin' && b.action==='face_begin') await sleep(80);
     if(b.action==='face_begin')return reply({attempt_id:'attempt',started_at:new Date().toISOString()});
     if(b.action==='face_identify')return reply({ok:true,person:['no-match','manual','refresh-failed'].includes(mode)?null:{id:1,display_name:'試験スタッフ'}});
@@ -34,7 +34,7 @@ async function fixture(mode='match') {
     return reply({ok:true});
   };
   w.eval(faceScript);w.eval(inline);
-  await until(()=>w.document.querySelector('.person'));
+  await until(()=>$('staff').children.length>0);
   return {w,$,calls,dom,stops:()=>stops};
 }
 for (const mode of ['match','no-match','slow','denied']) {
@@ -66,9 +66,40 @@ for (const mode of ['match','no-match','slow','denied']) {
     if(mode==='slow')assert.equal(f.$('face-video').srcObject,null);
   } finally {f.dom.window.close();}
 }
+for (const mode of ['work-match','work-retry']) {
+  const f=await fixture(mode);
+  try {
+    await until(()=>!f.$('actions').classList.contains('hide'));
+    assert.match(f.$('detail').textContent,/試験スタッフ/);
+    assert.equal(f.calls.filter(x=>x.action==='face_begin').length,1);
+    const status=f.calls.find(x=>x.action==='status');
+    assert.equal(status.attempt_id,'attempt');
+    assert.equal('pin' in status,false);
+    assert.equal(f.calls.some(x=>x.action==='clock_in'),false);
+    if(mode==='work-retry') {
+      f.$('lock').click();
+      await until(()=>f.calls.filter(x=>x.action==='status').length===2);
+      assert.equal(f.calls.filter(x=>x.action==='face_begin').length,2);
+      assert.equal(f.calls.some(x=>x.action==='clock_in'),false);
+    } else {
+      f.$('clock-in').click();
+      await until(()=>f.$('state').textContent==='打刻完了');
+      const punches=f.calls.filter(x=>x.action==='clock_in');
+      assert.equal(punches.length,1);
+      assert.equal(punches[0].attempt_id,'attempt');
+      assert.equal('pin' in punches[0],false);
+    }
+  } finally {f.dom.window.close();}
+}
+const empty=await fixture('no-staff');
+try {
+  assert.equal(empty.$('face-panel').classList.contains('hide'),true);
+  assert.match(empty.$('staff').textContent,/店舗打刻用の暗証番号/);
+  assert.equal(empty.calls.some(x=>x.action==='face_begin'),false);
+} finally {empty.dom.window.close();}
 const f=await fixture('refresh-failed');
 try {
-  assert.equal(f.calls.some(x=>x.action==='face_begin'),false);
+  assert.equal(f.calls.filter(x=>x.action==='face_begin').length,1);
   f.w.document.querySelector('.person').click();f.$('pin').value='1234';f.$('open').click();
   await until(()=>!f.$('actions').classList.contains('hide'));
   f.$('clock-in').click();f.$('clock-in').click();
