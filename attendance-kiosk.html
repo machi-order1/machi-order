@@ -167,12 +167,25 @@
       <div class="clock" id="clock"></div>
       <p class="muted" id="arrival-note" role="status" hidden></p>
       <section class="card hide" id="face-panel">
-        <h2>カメラで顔を確認 </h2>
-        <p class="muted">表示された名前を確認してから出勤・休憩・退勤を押してください。顔が読めない時は名前と暗証番号を使えます。</p>
+        <h2 id="camera-title">カメラで顔を確認</h2>
+        <p class="muted" id="camera-guide">表示された名前を確認してから出勤・休憩・退勤を押してください。顔が読めない時は名前と暗証番号を使えます。</p>
         <video id="face-video" autoplay muted playsinline hidden style="width:100%;max-height:300px;object-fit:cover;border-radius:14px;transform:scaleX(-1)"></video>
         <p id="face-message" role="status" aria-live="polite"></p>
         <button class="btn red" id="face-start">顔を読み取る</button>
         <button class="btn outline" id="face-cancel" style="margin-top:10px">顔を待たずに名前・暗証番号で打刻</button>
+      </section>
+      <section class="card hide" id="registration">
+        <h2>顔の登録</h2>
+        <button type="button" class="btn red" id="registration-start">初めての顔登録</button>
+        <form id="registration-login" hidden>
+          <p>初回は本人のMACHI ORDERアカウントで名前を確認します。</p>
+          <div class="field"><label for="registration-email">メールアドレス</label><input type="email" id="registration-email" autocomplete="off" required></div>
+          <div class="field"><label for="registration-password">パスワード</label><input type="password" id="registration-password" autocomplete="off" required></div>
+          <button class="btn red" id="registration-verify">本人の名前を確認する</button>
+          <p class="muted">個人アカウントを使っていない方は、店長が<a href="/staff-management.html">スタッフ名簿</a>で「店舗打刻用の暗証番号」を設定した後、自分の名前と暗証番号で登録できます。</p>
+          <button class="btn outline" type="button" id="registration-back">打刻画面に戻る</button>
+        </form>
+        <p id="registration-message" role="status" hidden></p>
       </section>
       <section class="card" id="arrival-help" hidden>
         <button type="button" class="btn outline" id="arrival-open">出勤を打刻できないときは店長に申告</button>
@@ -248,10 +261,12 @@
         <button class="btn outline" id="lock">終了して名前選択へ</button>
       </div>
       <section class="card hide" id="face-settings">
-        <h2>自分の顔を登録・削除</h2>
+        <h2 id="enroll-name">自分の顔を登録・削除</h2>
         <p class="muted">登録は任意です。店舗の名前確認に使う顔の特徴データを保存します。写真は保存しません。削除後もPINで打刻できます。</p>
         <label><input type="checkbox" id="face-consent"> 上の内容を確認し、顔の特徴データの登録に同意します</label>
-        <button class="btn outline" id="face-enroll" style="margin-top:12px">顔を3回確認して登録</button>
+        <p id="enroll-message" role="status"></p>
+        <button class="btn red" id="face-enroll" style="margin-top:12px">カメラを起動して顔を登録</button>
+        <button type="button" class="btn outline" id="enroll-back">打刻画面に戻る</button>
         <button class="btn outline" id="face-delete" style="margin-top:10px">自分の顔登録を削除する</button>
       </section>
       <section class="card hide" id="requests">
@@ -324,6 +339,7 @@
         }
         let pinAttempt = null, punchRequest = null;
         $("#mode-notice").textContent = trial ? "顔打刻の練習 ｜ 給与への反映はありません" : "勤務記録用 ｜ 顔を確認して打刻。読み取れない時は名前と暗証番号を選択";
+        let hasFaces = false, enrollmentToken = "", enrollmentPerson = null, enrollingByPin = false;
         let roster = [],
           selected = null,
           pin = "",
@@ -367,11 +383,12 @@
             second: "2-digit",
           });
         }
-        async function api(method = "GET", body = null, manager = false) {
+        async function api(method = "GET", body = null, manager = false, personalToken = "") {
           if (body?.trial === true) body = { ...body, action: "trial_" + body.action };
           const headers = { "Content-Type": "application/json" };
           if (manager) headers.Authorization = "Bearer " + managerToken();
           else if (deviceToken()) headers["x-kiosk-token"] = deviceToken();
+          if (personalToken) headers.Authorization = "Bearer " + personalToken;
           const controller = new AbortController();
           const timer = setTimeout(() => controller.abort(), 8000);
           try {
@@ -398,12 +415,16 @@
           session++;
           window.MachiFace?.choose();
           $("#face-panel").classList.add("hide");
+          $("#registration").classList.add("hide");
+          enrollingByPin = !$("#registration-login").hidden;
+          $("#registration-login").reset();
           selected = x;
           faceAttempt = null;
           $("#selected-name").textContent = x.display_name + "さん";
           $("#chooser").classList.add("hide");
           $("#pin-card").classList.remove("hide");
           $("#pin").value = "";
+          $("#open").textContent = enrollingByPin ? "顔登録に進む" : "打刻画面を開く";
           $("#pin").focus();
           setMsg("");
         }
@@ -415,7 +436,22 @@
           $("#pay-time-row").hidden = true;
           window.MachiFace?.reset();
           $("#face-panel").hidden = false;
-          $("#face-panel").classList.toggle("hide", roster.length === 0);
+          enrollmentToken = "";
+          enrollmentPerson = null;
+          enrollingByPin = false;
+          $("#registration-login").reset();
+          $("#registration-login").hidden = true;
+          $("#registration-verify").disabled = false;
+          $("#registration-start").hidden = false;
+          $("#registration").classList.remove("hide");
+          $("#registration-message").hidden = true;
+          $("#enroll-message").textContent = "";
+          $("#enroll-name").textContent = "自分の顔を登録・削除";
+          $("#face-delete").hidden = false;
+          $("#camera-title").textContent = "カメラで顔を確認";
+          $("#camera-guide").hidden = false;
+          $("#face-start").hidden = $("#face-cancel").hidden = false;
+          $("#face-panel").classList.toggle("hide", !hasFaces);
           $("#face-settings").classList.add("hide");
           $("#pin").value = "";
           $("#requests").classList.add("hide");
@@ -429,7 +465,7 @@
           snapshot = null;
           faceAttempt = null;
           clearTimeout(lockTimer);
-          $("#chooser").classList.remove("hide");
+          $("#chooser").classList.toggle("hide", !roster.length);
           $("#pin-card").classList.add("hide");
           $("#status").classList.add("hide");
           $("#actions").classList.add("hide");
@@ -439,8 +475,7 @@
                 (x) =>
                   `<button class="person" data-id="${x.id}">${esc(x.display_name)}</button>`,
               )
-              .join("") ||
-            '<div class="muted">初めて顔を登録するときは、店長が<a href="/staff-management.html">スタッフ名簿</a>で本人の「店舗打刻用の暗証番号」を設定してください。その後この画面を開き直し、本人が名前と暗証番号で「自分の顔を登録・削除」を開きます。</div>';
+              .join("");
           document
             .querySelectorAll(".person")
             .forEach(
@@ -451,7 +486,7 @@
           if (startCamera !== true && !keepArrival) { $("#arrival-note").hidden = true; if (trial) window.MachiArrivalReports?.reset(); }
           $("#face-message").textContent = "";
           setMsg("");
-          if (startCamera === true && roster.length) window.MachiFace?.start();
+          if (startCamera === true && hasFaces) window.MachiFace?.start();
         }
         function renderStatus() {
           const c = snapshot.current || {},
@@ -500,6 +535,14 @@
               attempt_id: pinAttempt,
             });
             if (thisSession !== session) return;
+            if (enrollingByPin) {
+              $("#pin-card").classList.add("hide");
+              $("#face-settings").classList.remove("hide");
+              $("#enroll-name").textContent = selected.display_name + "さんの顔登録";
+              touchSession();
+              setMsg("");
+              return;
+            }
             renderStatus();
             setMsg(snapshot.face_log_saved === false ? "PINで本人確認できました。顔確認の履歴は保存できませんでしたが、打刻は続けられます。" : "");
           } catch (e) {
@@ -513,7 +556,7 @@
         }
         async function identified(person, attemptId) {
           if (busy || !person || !attemptId) return;
-          const matched = roster.find((x) => x.id === Number(person.id));
+          const matched = Number.isSafeInteger(person.id) && typeof person.display_name === "string" ? person : null;
           if (!matched) { setMsg("この店舗のスタッフとして確認できませんでした"); return; }
           session++;
           const thisSession = session;
@@ -527,6 +570,7 @@
             if (thisSession !== session) return;
             $("#chooser").classList.add("hide");
             $("#face-panel").classList.add("hide");
+            $("#registration").classList.add("hide");
             renderStatus();
             setMsg(matched.display_name + "さんですか？名前を確認して、打刻ボタンを押してください。");
           } catch (e) {
@@ -659,6 +703,7 @@
           try {
             const j = await api();
             roster = j.staff || [];
+            hasFaces = j.has_registered_faces ?? Boolean(roster.length);
             if (trial) window.MachiArrivalReports?.registered(j.device_id);
             $("#device").textContent = j.device_name;
             const kitchen = $("#return-kitchen");
@@ -681,6 +726,57 @@
           e.preventDefault();
           showRoster();
         };
+        $("#registration-start").onclick = () => {
+          if (busy) return;
+          showRoster();
+          $("#face-panel").classList.add("hide");
+          $("#registration-start").hidden = true;
+          $("#registration-login").hidden = false;
+          $("#registration-email").focus();
+        };
+        $("#registration-back").onclick = $("#enroll-back").onclick = () => showRoster(true);
+        $("#registration-login").onsubmit = async event => {
+          event.preventDefault();
+          const currentSession = session;
+          const verify = $("#registration-verify");
+          if (verify.disabled) return;
+          verify.disabled = true;
+          const message = $("#registration-message");
+          message.hidden = false;
+          message.textContent = "本人の名前を確認しています…";
+          try {
+            const response = await fetch("https://tejglrlkaqolbghoagqj.supabase.co/auth/v1/token?grant_type=password", {
+              method: "POST", headers: { "Content-Type": "application/json", apikey: "sb_publishable_beZla85Y6Ngrx0hji9I9rg_FbcRSUoT" },
+              body: JSON.stringify({ email: $("#registration-email").value.trim(), password: $("#registration-password").value })
+            });
+            if (session !== currentSession) return;
+            const login = await response.json();
+            $("#registration-password").value = "";
+            if (!response.ok || !login.access_token) throw Error("メールアドレスとパスワードを確認してください。");
+            const profile = await api("POST", { action: "face_self_profile" }, false, login.access_token);
+            if (session !== currentSession) return;
+            enrollmentToken = login.access_token;
+            enrollmentPerson = profile.person;
+            $("#registration-login").reset();
+            $("#registration").classList.add("hide");
+            $("#chooser").classList.add("hide");
+            $("#face-settings").classList.remove("hide");
+            $("#enroll-name").textContent = enrollmentPerson.display_name + "さんの顔登録";
+            $("#face-delete").hidden = !profile.enrolled;
+            clearTimeout(lockTimer);
+            lockTimer = setTimeout(showRoster, 120000);
+          } catch (e) {
+            if (session === currentSession) message.textContent = e.message;
+          } finally {
+            if (session === currentSession) {
+              $("#registration-password").value = "";
+              verify.disabled = false;
+            }
+          }
+        };
+        window.addEventListener("pagehide", () => {
+          if (enrollmentToken || !$("#registration-login").hidden || enrollingByPin) showRoster();
+        });
         $("#open").onclick = status;
         $("#pin").onkeydown = (e) => {
           if (e.key === "Enter") status();
@@ -793,7 +889,25 @@
         $("#register").onclick = register;
         window.MachiFace?.init({ api, onStart: () => { if ($("#arrival-note").hidden) markArrival(); },
           identify: identified,
-          credentials: () => { touchSession(); return selected && pin ? { staff_id: selected.id, pin } : null; },
+          credentials: () => {
+            if (enrollmentToken && enrollmentPerson) return { staff_id: enrollmentPerson.id };
+            touchSession();
+            return selected && pin ? { staff_id: selected.id, pin } : null;
+          },
+          saveFace: (action, fields) => enrollmentToken
+            ? api("POST", { ...fields, action: action === "face_enroll" ? "face_self_enroll" : "face_self_delete" }, false, enrollmentToken)
+            : api("POST", { ...fields, action }),
+          registrationDone: async registered => {
+            if (registered) {
+              hasFaces = true;
+              showRoster(true);
+              setMsg("顔を登録しました。続けてカメラに顔を映してください。", true);
+            } else {
+              showRoster();
+              await init();
+              setMsg("顔登録を削除しました。", true);
+            }
+          },
         });
         setInterval(tick, 1000);
         tick();
