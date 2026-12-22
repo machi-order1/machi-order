@@ -119,6 +119,10 @@
         font-size: 29px;
         margin: 4px;
       }
+      #detail b {
+        font-size: clamp(1.5rem, 5vw, 2rem);
+        overflow-wrap: anywhere;
+      }
       .muted {
         color: #777;
       }
@@ -184,7 +188,7 @@
       <section class="card setup hide" id="setup">
         <h2>この端末を登録</h2>
         <p class="muted">
-          初回だけ店長ログインが必要です。登録後はこの端末の店長ログインを解除し、スタッフが暗証番号で打刻できます。
+          端末の登録には店長ログインが必要です。顔を登録したスタッフは、この端末で顔を映し、表示された名前を確認して打刻できます。
         </p>
         <div class="field">
           <label>店舗</label
@@ -196,9 +200,9 @@
         </div>
         <button class="btn red" id="register">この端末を登録する</button>
       </section>
-      <p style="text-align:center"><a id="switch-mode" href="/attendance-kiosk.html">勤務記録用のPIN打刻を開く</a></p>
+      <p style="text-align:center"><a id="switch-mode" href="/attendance-kiosk.html">勤務記録用の打刻画面を開く</a></p>
       <section class="card hide" id="chooser">
-        <h2>自分の名前を選んでください</h2>
+        <h2>初めて顔を登録する方・暗証番号で打刻する方</h2>
         <div class="staff-grid" id="staff"></div>
       </section>
       <section class="card hide" id="pin-card">
@@ -411,7 +415,7 @@
           $("#pay-time-row").hidden = true;
           window.MachiFace?.reset();
           $("#face-panel").hidden = false;
-          $("#face-panel").classList.remove("hide");
+          $("#face-panel").classList.toggle("hide", roster.length === 0);
           $("#face-settings").classList.add("hide");
           $("#pin").value = "";
           $("#requests").classList.add("hide");
@@ -436,7 +440,7 @@
                   `<button class="person" data-id="${x.id}">${esc(x.display_name)}</button>`,
               )
               .join("") ||
-            '<div class="muted">この店舗は打刻用の暗証番号が未設定です。店長が<a href="/staff-management.html">スタッフ名簿</a>で設定してから、画面を開き直してください。</div>';
+            '<div class="muted">初めて顔を登録するときは、店長が<a href="/staff-management.html">スタッフ名簿</a>で本人の「店舗打刻用の暗証番号」を設定してください。その後この画面を開き直し、本人が名前と暗証番号で「自分の顔を登録・削除」を開きます。</div>';
           document
             .querySelectorAll(".person")
             .forEach(
@@ -686,7 +690,7 @@
         $("#break-start").onclick = () => act("break_start");
         $("#break-end").onclick = () => act("break_end");
         $("#clock-out").onclick = () => act("clock_out");
-        $("#lock").onclick = showRoster;
+        $("#lock").onclick = () => showRoster(Boolean(faceAttempt));
         function touchSession() {
           if (!selected || !pin) return;
           clearTimeout(lockTimer);
