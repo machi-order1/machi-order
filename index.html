@@ -36,6 +36,7 @@
   <script src="/machi-app.js"></script>
   <script src="/customer-promotions.js"></script>
   <link rel="stylesheet" href="/customer-promotions.css">
+  <script src="/set-menu.js"></script>
   <script src="/customer-options.js"></script>
   <script src="/customer-refill.js"></script>
 </head>
@@ -381,15 +382,10 @@
     }
     // Only describe registered A–E sets; standalone rice bowls keep their usual cards.
     function setDetails(product) {
-      const contents = {
-        'A ごはんセット': 'ごはん',
-        'B ごはん水餃子セット': 'ごはん＋水餃子',
-        'C 水餃子セット': '水餃子',
-        'D チャーシュー丼セット': 'チャーシュー丼',
-        'E チャーシュー丼餃子セット': 'チャーシュー丼＋餃子'
-      };
-      return Number(product.category_id) === 2 && Object.hasOwn(contents, product.name)
-        ? { label: product.name[0] + 'セット', contents: contents[product.name] } : null;
+      const letter = product.name?.[0];
+      const set = setMenus[letter];
+      return Number(product.category_id) === 2 && set && set.name === product.name
+        ? { label: letter + 'セット', contents: set.sides.join('＋') } : null;
     }
     function setSummary(product) {
       const details = setDetails(product);
