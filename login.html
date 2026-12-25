@@ -39,7 +39,10 @@
     const forTalk=nextUrl.pathname==='/staff-talk.html';
     const forRoster=nextUrl.origin===location.origin && ['/staff-management','/staff-management.html'].includes(nextUrl.pathname);
     const shiftPage={'/my-shifts':'マイシフト','/shift-request':'希望シフト提出'}[nextUrl.pathname.replace(/\.html$/,'')];
-    const loginLabel=shiftPage?'ログインして'+shiftPage+'を開く':forRoster?'ログインして名簿を開く':forTalk?'ログインしてスタッフ連絡を開く':forEvening?'ログインして夜のシフトを開く':forMyPay?'ログインして自分の給与明細を開く':forPayroll?'ログインして勤怠・給与を開く':'ログインして厨房を開く';
+    const isJoin=nextUrl.origin===location.origin && ['/staff-join','/staff-join.html'].includes(nextUrl.pathname);
+    const joinLabel=nextUrl.searchParams.get('view')==='face'?'自分の顔を登録する':'登録申請を確認する';
+    const loginLabel=isJoin?'ログインして'+joinLabel:shiftPage?'ログインして'+shiftPage+'を開く':forRoster?'ログインして名簿を開く':forTalk?'ログインしてスタッフ連絡を開く':forEvening?'ログインして夜のシフトを開く':forMyPay?'ログインして自分の給与明細を開く':forPayroll?'ログインして勤怠・給与を開く':'ログインして厨房を開く';
+    if(isJoin){document.getElementById('submit').textContent=loginLabel;document.getElementById('login-lead').textContent='個人のスタッフアカウントでログインしてください。';}
     if(shiftPage){document.getElementById('submit').textContent=loginLabel;document.getElementById('login-lead').textContent=(isShirakibaru?'白木原店':'長浜店')+'の'+shiftPage+'を開きます。個人のスタッフアカウントでログインしてください。';}
     if(forTalk){document.getElementById('login-lead').textContent='個人のスタッフアカウントで連絡を確認します。';document.getElementById('submit').textContent=loginLabel;}
     if(forRoster){

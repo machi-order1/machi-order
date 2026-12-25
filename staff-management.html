@@ -256,6 +256,7 @@
         ><button class="btn red add" id="add">＋ 新しいスタッフを追加</button>
         <div class="filters" id="filters"></div>
       </section>
+      <p id="joinInbox" hidden><a class="btn" href="/staff-join.html?view=pending">スマホからのスタッフ登録申請を確認</a></p>
       <section id="setup" class="card" hidden aria-label="初回ログイン招待">
         <b>初回ログイン招待</b>
         <p class="muted">承認済みの宛先にだけ、パスワード設定用のメールを送ります。</p>
@@ -280,7 +281,7 @@
         <div class="field" id="emailBox">
           <label>スタッフ用メールアドレス（ログイン招待）</label>
           <input id="email" type="email" maxlength="254" autocomplete="email" placeholder="staff@example.com" />
-          <div class="muted" id="emailHelp">登録すると本人に招待メールを送り、本人がパスワードを設定します。</div>
+          <div class="muted" id="emailHelp">空欄でも名簿を作成できます。入力すると本人にログイン招待を送ります。</div>
         </div>
         <div class="field">
           <label>給与区分</label
@@ -443,6 +444,7 @@
           }
         }
         function render() {
+          $("#joinInbox").hidden=demo;
           renderSetup();
           const active = data.staff.filter((x) => x.active);
           $("#active").textContent = active.length + "名";
@@ -564,7 +566,7 @@
           $("#email").disabled = !!x?.auth_user_id;
           $("#emailHelp").textContent = x?.auth_user_id
             ? "ログイン連携済みです。スタッフ本人が招待メールからパスワードを設定します。"
-            : x ? "空欄なら名簿だけを保存します。入力すると本人にログイン招待を送ります。" : "登録すると本人に招待メールを送り、本人がパスワードを設定します。";
+            : x ? "空欄なら名簿だけを保存します。入力すると本人にログイン招待を送ります。" : "空欄でも名簿を作成できます。入力すると本人にログイン招待を送ります。";
           $("#type option[value=excluded]").disabled = !demo && !data.company_admin;
           $("#type").value = x?.employment_type || "part_time";
           $("#wage").value = x?.hourly_wage ?? 1150;
@@ -634,10 +636,7 @@
               $("#modal").classList.remove("open");render();$("#msg").textContent="見本に反映しました";return;
             }
             const email = $("#email").value.trim().toLowerCase();
-            if (!id && !email) {
-              $("#formMsg").textContent = "スタッフ用メールアドレスを入力してください";
-              return;
-            }
+
             if (email && !$("#email").checkValidity()) { $("#formMsg").textContent="メールアドレスを確認してください";return; }
             if ($("#type").value==="excluded" && !confirm("今月から給与計算の対象外にしますか？ 勤務時間は残ります。")) return;
             const storeNames = assignments.map((x) => data.stores.find((s) => s.id === x.store_id)?.name || "").filter(Boolean).join("・");

@@ -171,6 +171,16 @@ Deno.serve(async (req: Request) => {
       if (!Object.keys(roles).length || Object.keys(roles).some(s=>!storeIds.includes(Number(s))))
         return out({error:"勤務店舗を確認してください"},403);
       let email=String(b.email || "").trim().toLowerCase();
+      if (action==="invite" && b.join_ticket) {
+        const {data:request,error:requestError}=await sb.from("staff_join_requests")
+          .select("store_id,display_name,email").eq("id",b.join_ticket).eq("sending_for",id)
+          .gt("created_at",new Date(Date.now()-7*86400000).toISOString()).maybeSingle();
+        if (requestError) throw requestError;
+        const normalName=(s:string)=>s.normalize("NFKC").replace(/\s/g,"");
+        if (!request || request.email!==email || normalName(request.display_name)!==normalName(person.display_name)
+          || roles[request.store_id]!=="staff" || Object.values(roles).some(role=>role!=="staff"))
+          return out({error:"申請内容または名簿が変更されています"},409);
+      }
       if (approved) {
         const {data:approval,error:readError}=await sb.from("staff_setup_requests")
           .select("staff_id,state,expires_at,expected_name,expected_roles").eq("staff_id",id).maybeSingle();
