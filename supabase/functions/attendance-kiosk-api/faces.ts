@@ -1,6 +1,6 @@
 import { MODEL, validDescriptor, matchFace, duplicateFace } from './face-match.js';
 
-export async function faceAction(sb: any, b: any, device: any, staffId?: number): Promise<any> {
+export async function faceAction(sb: any, b: any, device: any, staffId?: number, firstOnly = false): Promise<any> {
   const action = b.action;
   if (action === 'face_enroll') {
     if (!staffId || b.consent !== true || b.model !== MODEL ||
@@ -23,10 +23,13 @@ export async function faceAction(sb: any, b: any, device: any, staffId?: number)
       if (duplicateFace(b.descriptors, existing || []))
         return { error: 'この顔は同じ店舗の別スタッフに登録されています。店長に確認してください', status: 409 };
     }
-    const { error } = await sb.from('staff_face_templates').upsert({
+    const template = {
       staff_id: staffId, model: MODEL, descriptors: b.descriptors,
       consent_at: new Date().toISOString(), updated_at: new Date().toISOString(),
-    });
+    };
+    const table = sb.from('staff_face_templates');
+    const { error } = firstOnly ? await table.insert(template) : await table.upsert(template);
+    if (firstOnly && error?.code === '23505') return { error: '顔はすでに登録されています', status: 409 };
     if (error) throw error;
     return { ok: true };
   }
