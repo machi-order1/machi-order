@@ -119,7 +119,7 @@ expect('通信断時は専用オフライン画面へ退避', worker.includes("c
 expect('システム確認は主要4APIを読み取り診断', systemCheck.includes("probe('menu-admin-api'") && systemCheck.includes("probe('kitchen-api'") && systemCheck.includes("probe('cashier-api'") && systemCheck.includes("probe('closing-api'"));
 expect('システム確認は注文・売上・在庫を変更しないと明示', systemCheck.includes('注文・売上・在庫・商品設定は変更しません'));
 expect('システム確認は日本時間の営業日を表示', systemCheck.includes("timeZone:'Asia/Tokyo'") && systemCheck.includes('営業日'));
-expect('店舗ホームからシステム確認へ移動', uiConfig.includes("system.href='/system-check.html'"));
+expect('店舗ホームからシステム確認へ移動', (await source('store-command.html')).includes('href="/system-check.html"'));
 expect('システム確認とオフライン画面をキャッシュ', worker.includes("'/system-check.html'") && worker.includes("'/offline.html'"));
 expect('白木原の文章在庫報告を分解', inventoryImport.includes('LINE報告対応') && inventoryParser.includes("store:'白木原店'"));
 expect('昼夜・コロンなし・状態表記に対応', inventoryParser.includes("?'night':null") && inventoryParser.includes('noColon') && inventoryParser.includes("status:value"));

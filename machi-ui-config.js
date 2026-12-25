@@ -66,28 +66,6 @@
 })();
 
 document.addEventListener('DOMContentLoaded',()=>{
- if(location.pathname!=='/store-command.html'&&location.pathname!=='/store-command')return;
- const grid=document.querySelector('.grid'),inventory=grid?.querySelector('a[href="/inventory.html"]');
- if(!grid||!inventory||grid.querySelector('a[href="/product-admin.html"]'))return;
- const link=document.createElement('a');
- link.className='tile';link.href='/product-admin.html';
- link.innerHTML='<div class="ico">🏷️</div><b>商品・売切</b><span>販売中・売切・停止</span>';
- grid.insertBefore(link,inventory);
- const open=document.createElement('a');
- open.className='tile';open.href='/opening-check.html';
- open.innerHTML='<div class="ico">✅</div><b>営業前チェック</b><span>QR・厨房・会計・通知音</span>';
- grid.insertBefore(open,inventory);
- const oral=document.createElement('a');
- oral.className='tile';oral.href='/staff-order.html?store_id=1';
- oral.innerHTML='<div class="ico">＋</div><b>口頭注文</b><span>席を選んで代理入力</span>';
- grid.insertBefore(oral,inventory);
- const system=document.createElement('a');
- system.className='tile';system.href='/system-check.html';
- system.innerHTML='<div class="ico">🛟</div><b>システム確認</b><span>通信・ログイン・復旧</span>';
- grid.appendChild(system);
-});
-
-document.addEventListener('DOMContentLoaded',()=>{
  const isKitchen=location.pathname==='/kitchen.html'||location.pathname==='/kitchen';
  if(!isKitchen)return;
  const white=window.MACHI_STORE_ID===2,head=document.querySelector('.headside');

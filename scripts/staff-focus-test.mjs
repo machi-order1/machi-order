@@ -3,6 +3,7 @@ import {mkdtempSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const page=read('store-command.html');
+const previousGreetingStyle='.hello{font-size:31px;font-weight:950;line-height:1.25;margin:8px 0}.sub{margin-bottom:25px}';
 const script=page.split('<script>')[1].split('</script>')[0];
 new Function(script);
 const tip=new Function(script.slice(script.indexOf('const tips='),script.indexOf('const line='))+'return dailyTip;')();
@@ -22,7 +23,7 @@ for(let n=2;n<=30;n++){
  }
 }
 const html=page.replace(/<script\b[^>]*>[\s\S]*?<\/script>|<link[^>]*>/gi,'')
- .replace('</head>','<style>'+read('machi-design-system.css')+'</style></head>');
+ .replace('</head>','<style>'+['machi-design-system.css','attendance-entry.css','store-home.css'].map(read).join('\n')+previousGreetingStyle+'</style></head>');
 const dir=mkdtempSync('/tmp/staff-focus-');
 try{
  const widths=[320,390,440,1024,1180], frames=[];
@@ -35,6 +36,13 @@ try{
  setTimeout(async()=>{
  const h=document.querySelector('#motto'),line=document.querySelector('#focus-line'),hero=document.querySelector('.hero');
  if(!line.textContent||document.querySelector('#focus-edit').hidden)return;
+ const tiles=[...document.querySelectorAll('.menu-grid .tile')];
+ if(tiles.length!==14 || document.documentElement.scrollWidth>innerWidth)return;
+ for(const grid of document.querySelectorAll('.menu-grid')){
+   const cells=[...grid.children].map(e=>e.getBoundingClientRect());
+   if(cells.slice(2).some((r,i)=>Math.abs(r.top-cells[i].bottom)>1))return;
+ }
+ if(document.querySelectorAll('nav[aria-label] a').length!==5)return;
  if(h.offsetHeight>parseFloat(getComputedStyle(h).lineHeight)+1)return;
  const el=id=>document.getElementById('focus-'+id);
  el('edit').click();el('cycle').click();el('add').click();
