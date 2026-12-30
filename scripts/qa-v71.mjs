@@ -48,6 +48,14 @@ const [cashier, cashierApi, paymentUndo, reset, login, opening, operationLog, op
   source('machi-app.js'),
 ]);
 
+const storeHome = await source('store-command.html');
+for (const [storeId, slug] of [[1, 'nagahama'], [2, 'shirakibaru']]) {
+  const path = '/store-home-' + slug + '.webmanifest';
+  const manifest = JSON.parse(await source(path.slice(1)));
+  expect('店舗ホームのインストール起動先 ' + slug,
+    (storeId === 1 ? storeHome : uiConfig).includes(path) && manifest.start_url === '/store-command?store_id=' + storeId && manifest.display === 'standalone');
+}
+
 expect('現金受取を明示してから会計完了', cashier.includes('現金を受け取りました'));
 expect('PayPay入金確認を明示してから会計完了', cashier.includes('PayPay側で') && cashier.includes('入金済みを確認'));
 expect('会計完了メッセージを表示', cashier.includes('showToast') && cashier.includes('会計を完了しました'));
