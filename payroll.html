@@ -369,8 +369,11 @@
           loadedStores = false,
           loadVersion = 0;
         const preview = payrollPreview;
+        const requestedStore = new URLSearchParams(location.search).get("store_id");
+        const initialStore = !preview && ["1","2"].includes(requestedStore) ? requestedStore : "";
+        const loginUrl = "/login.html?next=" + encodeURIComponent("/payroll.html" + (initialStore ? "?store_id=" + initialStore : ""));
         if (!preview && !tok()) {
-          location.replace("/login.html?next=/payroll.html");
+          location.replace(loginUrl);
           return;
         }
         const todayJst = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
@@ -444,7 +447,7 @@
               "?month=" +
               $("#month").value +
               "&store_id=" +
-              ($("#store").value || "");
+              (loadedStores ? $("#store").value : initialStore);
           const r = await fetch(url, {
               method,
               headers: {
@@ -455,7 +458,7 @@
             }),
             j = await r.json().catch(() => ({}));
           if (r.status === 401) {
-            location.replace("/login.html?next=/payroll.html");
+            location.replace(loginUrl);
             return;
           }
           if (!r.ok) throw Error(j.error || "処理できません");
@@ -681,6 +684,7 @@
               $("#shiftStore").innerHTML = data.stores
                 .map((s) => `<option value="${s.id}">${esc(s.name)}</option>`)
                 .join("");
+              $("#store").value = initialStore;
               loadedStores = true;
             }
             const previous = $("#person").value, formerLabel = $("#person").selectedOptions[0]?.textContent;

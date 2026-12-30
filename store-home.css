@@ -112,3 +112,7 @@ a:focus-visible, button:focus-visible, a.punch-entry:focus-visible { outline: 3p
   .brand-logo { width: 62px; }
   .mo-appnav a { min-height: 46px; flex-direction: row; gap: 8px; }
 }
+
+.live-pay-entry { background: white; border: 1px solid var(--line); border-radius: 12px; margin-bottom: 8px; }
+.live-pay-entry b { color: var(--brand-ink); }
+.live-pay-entry[hidden] { display: none; }
