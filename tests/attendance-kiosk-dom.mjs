@@ -20,10 +20,18 @@ async function fixture(mode='match') {
     Object.defineProperties(w.navigator,{platform:{value:'MacIntel'},maxTouchPoints:{value:5}});
   }
   w.faceapi={tf:{setBackend:async backend=>{assert.equal(backend,'cpu');calls.push({backend});}},nets:{tinyFaceDetector:{loadFromUri:async()=>{}},faceLandmark68TinyNet:{loadFromUri:async()=>{}},faceRecognitionNet:{loadFromUri:async()=>{}}},TinyFaceDetectorOptions:class{},detectAllFaces(frame){assert.equal(frame.tagName,'CANVAS');assert.equal(frame.width,480);assert.equal(frame.height,360);return {withFaceLandmarks(){return {withFaceDescriptors:()=>mode==='slow'?new Promise(()=>{}):Promise.resolve([{descriptor}])};}};}};
-  Object.defineProperty(w.navigator,'mediaDevices',{value:{getUserMedia:async()=>{if(mode==='denied')throw Error('camera denied');return {getTracks:()=>[{stop(){stops++;}}]};}}});
-  Object.defineProperties($('face-video'),{readyState:{value:2},videoWidth:{value:640},videoHeight:{value:480},paused:{value:false}});
+  let captureCalls=0, playing=mode!=='tap-preview';
+  Object.defineProperty(w.navigator,'mediaDevices',{value:{getUserMedia:async()=>{captureCalls++;if(mode==='capture-retry' && captureCalls===1)throw new w.DOMException('busy','NotReadableError');if(mode==='denied')throw Error('camera denied');return {getTracks:()=>[{stop(){stops++;}}]};}}});
+  Object.defineProperties($('face-video'),{readyState:{value:2},videoWidth:{value:640},videoHeight:{value:480},paused:{get:()=>!playing}});
   w.HTMLCanvasElement.prototype.getContext=()=>({drawImage(video){assert.equal(video,$('face-video'));}});
-  $('face-video').play=async()=>{};
+  $('face-video').play=async()=>{
+    if(mode==='tap-preview' && !playing) {
+      if ($('face-resume').hidden) throw new w.DOMException('gesture required','NotAllowedError');
+      playing=true;
+    }
+    // Frames may arrive before WebKit settles its play promise.
+    if(mode==='pending-play') return new Promise(()=>{});
+  };
   let registered=false;
   w.fetch=async(url,options={})=>{
     if(String(url).includes('/auth/v1/token')) return {ok:true,json:async()=>({access_token:'synthetic-identity'})};
@@ -48,7 +56,22 @@ async function fixture(mode='match') {
   };
   w.eval(faceScript);w.eval(inline);
   await until(()=>$('device').textContent==='テスト端末');
-  return {w,$,calls,dom,stops:()=>stops};
+  return {w,$,calls,dom,stops:()=>stops,captureCalls:()=>captureCalls};
+}
+for (const mode of ['tap-preview','pending-play','capture-retry']) {
+  const f=await fixture(mode);
+  try {
+    if(mode==='tap-preview') {
+      await until(()=>!f.$('face-resume').hidden);
+      assert.equal(f.calls.some(x=>x.action==='face_identify'),false);
+      f.$('face-resume').click();
+    }
+    await until(()=>!f.$('actions').classList.contains('hide'));
+    assert.equal(f.captureCalls(),mode==='capture-retry'?2:1);
+    assert.equal(f.calls.filter(x=>x.action==='face_begin').length,1);
+    assert.equal(f.calls.some(x=>x.action==='trial_clock_in'),false);
+    assert.equal(f.$('face-resume').hidden,true);
+  } finally { f.dom.window.close(); }
 }
 for (const mode of ['match','no-match','slow','denied']) {
   const f=await fixture(mode);
