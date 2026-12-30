@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#ff3033">
+  <title>勤怠・給与｜長浜店</title>
+  <link rel="stylesheet" href="/machi-design-system.css">
+  <link rel="stylesheet" href="/store-home.css">
+  <link rel="stylesheet" href="/live-pay.css">
+  <script src="/machi-ui-config.js"></script>
+  <script defer src="/live-pay.js"></script>
+</head>
+<body>
+  <header class="masthead"><div class="mast-inner">
+    <img class="brand-logo" src="/assets/brand/151-logo-white.webp" width="512" height="369" alt="博多油そば151">
+    <div class="store-title"><span>長浜店</span><h1>勤怠・給与</h1></div>
+  </div></header>
+  <main class="wrap" id="live-pay">
+    <nav><a href="/store-command.html?store_id=1">店舗ホームに戻る</a></nav>
+    <p id="pay-status" role="status">閲覧権限を確認しています。</p>
+    <a id="pay-login" href="/login.html?next=%2Flive-pay%3Fstore_id%3D1" hidden>個人アカウントでログイン</a>
+    <section id="pay-report" hidden>
+      <div class="total-card">
+        <h2 id="day-label"></h2>
+        <strong id="store-total"></strong>
+        <div id="store-count"></div>
+        <p id="pay-updated"></p>
+      </div>
+      <p class="pay-note">本日出勤した時給スタッフの実働分です。休憩時間を差し引き、手当・割増・控除は含みません。月給は別表示です。</p>
+      <h2>スタッフ別</h2>
+      <ul id="pay-staff"></ul>
+      <p id="pay-empty" hidden>今日の勤務記録はまだありません。</p>
+      <a class="ledger" href="/payroll.html?store_id=1">月の勤務表・給与明細を開く <span aria-hidden="true">›</span></a>
+    </section>
+  </main>
+</body>
+</html>

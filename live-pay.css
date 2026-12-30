@@ -1,0 +1,17 @@
+.store-title h1 { margin: 3px 0 0; color: white; font-size: clamp(24px,4vw,32px); }
+#live-pay { max-width: 750px; padding-bottom: 44px; }
+#live-pay nav { padding: 15px 0; }
+#live-pay a { color: var(--brand-ink); font-weight: 700; }
+#live-pay h2 { margin: 20px 0 10px; font-size: 19px; }
+#live-pay [hidden] { display: none; }
+.total-card { background: var(--ink); border-radius: 14px; padding: 20px; color: white; }
+#live-pay .total-card h2 { margin: 0; font-size: 16px; }
+#store-total { display: block; margin: 6px 0; font-size: clamp(32px, 7vw, 46px); font-variant-numeric: tabular-nums; }
+#pay-updated { color: #e5ded8; font-size: 13px; margin: 8px 0 0; }
+.pay-note, .detail { line-height: 1.5; color: var(--muted); font-size: 14px; }
+#pay-staff { padding: 0; margin: 0; list-style: none; }
+#pay-staff li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; background: white; border: 1px solid var(--line); padding: 13px 16px; border-radius: 10px; margin: 6px 0; }
+#pay-staff b { overflow-wrap: anywhere; }
+#pay-staff .detail { display: block; margin-top: 4px; }
+#pay-staff strong { font-variant-numeric: tabular-nums; }
+.ledger { display: flex; align-items: center; justify-content: space-between; border: 1px solid var(--brand-ink); border-radius: 10px; background: white; padding: 14px 16px; margin-top: 20px; }
