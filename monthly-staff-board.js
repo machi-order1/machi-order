@@ -119,5 +119,5 @@
       '</tr></thead><tbody>'+body+'</tbody><tfoot>'+footer+line(totalLabel,total)+finalPay+'</tfoot></table>', 'mb-ledger');
   }
 
-  window.MachiMonthly = { matrix, managerLedger, issuedLedger };
+  window.MachiMonthly = { calendar, matrix, managerLedger, issuedLedger };
 })();
