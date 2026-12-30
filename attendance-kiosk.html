@@ -169,7 +169,8 @@
       <section class="card hide" id="face-panel">
         <h2 id="camera-title">カメラで顔を確認</h2>
         <p class="muted" id="camera-guide">表示された名前を確認してから出勤・休憩・退勤を押してください。顔が読めない時は名前と暗証番号を使えます。</p>
-        <video id="face-video" autoplay muted playsinline hidden style="width:100%;max-height:300px;object-fit:contain;border-radius:14px;transform:scaleX(-1)"></video>
+        <video id="face-video" autoplay muted playsinline webkit-playsinline hidden style="width:100%;max-height:300px;object-fit:contain;border-radius:14px;transform:scaleX(-1)"></video>
+        <button type="button" class="btn outline" id="face-resume" hidden>カメラ映像を開始</button>
         <p id="face-message" role="status" aria-live="polite"></p>
         <button class="btn red" id="face-start">顔を読み取る</button>
         <button class="btn outline" id="face-cancel" style="margin-top:10px">顔を待たずに名前・暗証番号で打刻</button>
