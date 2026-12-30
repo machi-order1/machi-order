@@ -4,12 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#ff3033">
-  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="manifest" href="/store-home-nagahama.webmanifest">
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/brand/151-home-180.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="151 長浜店">
   <title>長浜店｜MACHI ORDER</title>
   <link rel="stylesheet" href="/machi-design-system.css">
   <link rel="stylesheet" href="/attendance-entry.css">
   <link rel="stylesheet" href="/store-home.css">
   <script src="/machi-ui-config.js"></script>
+  <script>
+    if (window.MACHI_STORE_ID === 2) {
+      document.querySelector('link[rel="manifest"]').href = '/store-home-shirakibaru.webmanifest';
+      document.querySelector('meta[name="apple-mobile-web-app-title"]').content = '151 白木原店';
+    }
+  </script>
   <script defer src="/attendance-entry.js"></script>
 </head>
 <body>
