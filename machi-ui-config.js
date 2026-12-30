@@ -9,6 +9,10 @@
  const storeId=[1,2].includes(requestedStoreId)?requestedStoreId:1;
  localStorage.setItem('machi_store_id',String(storeId));
  window.MACHI_STORE_ID=storeId;
+ if (storeId === 2 && /^\/store-command(?:\.html)?\/?$/.test(location.pathname)) {
+   document.querySelector('link[rel="manifest"]').href = '/store-home-shirakibaru.webmanifest';
+   document.querySelector('meta[name="apple-mobile-web-app-title"]').content = '151 白木原店';
+ }
  const nativeFetch=window.fetch.bind(window);
  const authUrl='https://tejglrlkaqolbghoagqj.supabase.co/auth/v1/token?grant_type=refresh_token';
  const publishableKey='sb_publishable_beZla85Y6Ngrx0hji9I9rg_FbcRSUoT';

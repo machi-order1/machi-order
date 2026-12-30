@@ -53,7 +53,7 @@ for (const [storeId, slug] of [[1, 'nagahama'], [2, 'shirakibaru']]) {
   const path = '/store-home-' + slug + '.webmanifest';
   const manifest = JSON.parse(await source(path.slice(1)));
   expect('店舗ホームのインストール起動先 ' + slug,
-    storeHome.includes(path) && manifest.start_url === '/store-command?store_id=' + storeId && manifest.display === 'standalone');
+    (storeId === 1 ? storeHome : uiConfig).includes(path) && manifest.start_url === '/store-command?store_id=' + storeId && manifest.display === 'standalone');
 }
 
 expect('現金受取を明示してから会計完了', cashier.includes('現金を受け取りました'));
