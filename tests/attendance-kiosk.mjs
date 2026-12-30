@@ -24,11 +24,19 @@ try {
   let mode = 'match', punches = 0, faceCalls = 0, lastPunch;
   await page.addInitScript(() => {
     localStorage.machi_kiosk_token = 'test-device';
+    let firstFrame = true;
     const descriptor = Array(128).fill(0); descriptor[0] = 1;
+    function assertFrame(frame) { if (!(frame instanceof HTMLCanvasElement) || !frame.width || !frame.height) throw Error('Missing camera frame'); }
     window.faceapi = { nets: { tinyFaceDetector: { loadFromUri: async () => {} },
       faceLandmark68TinyNet: { loadFromUri: async () => {} }, faceRecognitionNet: { loadFromUri: async () => {} } },
-      TinyFaceDetectorOptions: class {}, detectAllFaces() { return {
-        withFaceLandmarks() { return { withFaceDescriptors: async () => window.testNoFace ? [] : [{ descriptor }] }; },
+      TinyFaceDetectorOptions: class {}, detectAllFaces(frame) { assertFrame(frame); return {
+        withFaceLandmarks() { return { withFaceDescriptors: async () => {
+          if (firstFrame) {
+            firstFrame = false;
+            await new Promise(resolve => setTimeout(resolve, 3800));
+          }
+          return window.testNoFace ? [] : [{ descriptor }];
+        } }; },
       }; } };
   });
   await page.route('https://tejglrlkaqolbghoagqj.supabase.co/**', async route => {
@@ -65,7 +73,7 @@ try {
 
   await page.reload();
   await page.evaluate(() => { window.testNoFace = true; });
-  await page.waitForFunction(() => document.getElementById('face-message').textContent.includes('確認できなくても'), {}, { timeout: 10000 });
+  await page.waitForFunction(() => document.getElementById('face-message').textContent.includes('確認できなくても'), {}, { timeout: 30000 });
   assert.equal(await page.locator('#face-video').evaluate(element => element.srcObject), null);
   await page.locator('.person').click();
   await page.locator('#pin-card:not(.hide)').waitFor();

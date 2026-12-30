@@ -2,6 +2,9 @@
 (() => {
   const MODEL = 'face-api-0.22.2-recognition-v1';
   let api, identify, credentials, onStart, saveFace, registrationDone, stream, generation = 0, attempt = null, pendingStart = null, firstStart = null, visit = 0, loading;
+  const scanMs = 20000;
+  const modelMs = 30000;
+  let attemptStarted = 0;
   const el = id => document.getElementById(id);
   const say = text => { el('face-message').textContent = text; };
   function stop() {
@@ -24,9 +27,14 @@
       if (!window.faceapi) await new Promise((resolve, reject) => {
         const script = document.createElement('script');
         script.src = '/vendor/face-api/face-api.min.js';
-        script.onload = resolve; script.onerror = reject;
+        script.onload = resolve;
+        script.onerror = () => { script.remove(); reject(Error('model_unavailable')); };
         document.head.appendChild(script);
       });
+      // Avoid first-run WebGL shader compilation on touch Apple devices, including desktop-mode iPadOS.
+      const appleMobile = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      if (appleMobile) await faceapi.tf.setBackend('cpu');
       await Promise.all([
         faceapi.nets.tinyFaceDetector.loadFromUri('/vendor/face-api/models'),
         faceapi.nets.faceLandmark68TinyNet.loadFromUri('/vendor/face-api/models'),
@@ -47,25 +55,54 @@
     await deadline(requested, 10000, 'camera_unavailable');
     const video = el('face-video');
     video.srcObject = stream; video.hidden = false;
-    await deadline(video.play(), 3000, 'camera_unavailable');
+    video.muted = true; video.playsInline = true;
+    try {
+      await deadline(video.play(), 8000, 'camera_unavailable');
+    } catch (error) {
+      if (error.name === 'NotAllowedError') throw Error('play_blocked');
+      throw error;
+    }
+  }
+  async function prepare(g) {
+    say('カメラと顔認証を準備しています。カメラの使用を許可してください。');
+    const preview = camera(g).then(() => {
+      if (g === generation) say('カメラが起動しました。顔認証を準備しています。初回は少し時間がかかります。');
+    });
+    await Promise.all([preview, deadline(models().catch(() => { throw Error('model_unavailable'); }), modelMs, 'model_unavailable')]);
   }
   async function sample(g) {
-    const until = Date.now() + 3000;
+    const video = el('face-video');
+    const frame = document.createElement('canvas');
+    const until = Date.now() + scanMs;
+    let sawFrame = false;
     while (g === generation && Date.now() < until) {
-      const result = await deadline(faceapi.detectAllFaces(el('face-video'),
-        new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.6 }))
-        .withFaceLandmarks(true).withFaceDescriptors(), Math.max(1, until - Date.now()), 'timeout');
-      if (g !== generation) throw Error('cancelled');
-      if (result.length > 1) throw Error('multiple_faces');
-      if (result.length === 1) return Array.from(result[0].descriptor);
-      await new Promise(resolve => setTimeout(resolve, 80));
+      if (video.readyState >= 2 && video.videoWidth && video.videoHeight && !video.paused) {
+        // Freeze one unmirrored frame: detection, landmarks and descriptor must see the same face.
+        const scale = Math.min(1, 480 / Math.max(video.videoWidth, video.videoHeight));
+        frame.width = Math.max(1, Math.round(video.videoWidth * scale));
+        frame.height = Math.max(1, Math.round(video.videoHeight * scale));
+        frame.getContext('2d').drawImage(video, 0, 0, frame.width, frame.height);
+        sawFrame = true;
+        const result = await deadline(faceapi.detectAllFaces(frame,
+          new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.6 }))
+          .withFaceLandmarks(true).withFaceDescriptors(), Math.max(1, until - Date.now()), 'timeout');
+        if (g !== generation) throw Error('cancelled');
+        if (result.length > 1) throw Error('multiple_faces');
+        if (result.length === 1) return Array.from(result[0].descriptor);
+      }
+      await new Promise(resolve => setTimeout(resolve, 120));
     }
-    throw Error('timeout');
+    throw Error(sawFrame ? 'timeout' : 'no_video_frame');
   }
   function cameraHelp(error) {
     if (error?.name === 'NotAllowedError') return 'カメラの使用を許可してから、もう一度お試しください。';
     if (!navigator.mediaDevices?.getUserMedia) return 'この画面ではカメラを使用できません。端末を登録したSafariで開いてください。';
-    if (error?.message === 'model_unavailable') return '顔認証の準備ができませんでした。通信を確認して再試行してください。';
+    if (error?.message === 'model_unavailable') return '顔認証の準備ができませんでした。通信を確認して画面を再読み込みしてください。';
+    if (error?.message === 'play_blocked') return '自動再生が止まりました。読み取りボタンを押して、カメラを起動してください。';
+    if (error?.message === 'no_video_frame') return 'カメラの映像が動いていません。「顔を読み取る」からカメラを再起動してください。';
+    if (error?.message === 'timeout') return '時間内に顔を読み取れませんでした。顔全体を明るく映して、もう一度お試しください。';
+    if (error?.message === 'server_unavailable') return '店舗の打刻サーバーと通信できませんでした。接続を確認して、もう一度お試しください。';
+    if (error?.status) return error.message;
     if (error?.message === 'multiple_faces') return '1人だけがカメラに映るようにしてください。';
     return 'カメラに顔全体が映る位置で、もう一度お試しください。';
   }
@@ -73,30 +110,40 @@
     const id = attempt;
     stop();
     say((error ? cameraHelp(error) + ' ' : '') + '顔を確認できなくても、暗証番号を設定済みの方は名前とPINで打刻できます。');
+    const stopped = generation;
     if (id) api('POST', { action: 'face_fallback', attempt_id: id, reason }).catch(() => {
-      say('名前とPINで打刻してください。顔確認の履歴は通信状況により未保存です。');
+      if (generation === stopped) say('名前とPINで打刻してください。顔確認の履歴は通信状況により未保存です。');
     });
+  }
+  function begin(currentVisit) {
+    attemptStarted = Date.now();
+    const request = api('POST', { action: 'face_begin' }).then(begun => {
+      if (visit === currentVisit && pendingStart === request) attempt = begun.attempt_id;
+      return begun;
+    }).catch(error => { throw error.status ? error : Error('server_unavailable'); });
+    pendingStart = request;
+    if (!firstStart) firstStart = request.catch(() => null);
+    return request;
   }
   async function start() {
     stop();
     const g = generation, currentVisit = visit;
     onStart?.();
     el('face-start').disabled = true;
-    say('準備しています。待たずに下の名前・PINでも打刻できます。');
     try {
-      // Keep the first timestamp if this person chooses PIN while the response is in flight.
-      if (!pendingStart || attempt) {
-        pendingStart = api('POST', { action: 'face_begin' }).then(begun => {
-          if (visit === currentVisit) attempt = begun.attempt_id;
-          return begun;
-        });
-      }
-      if (!firstStart) firstStart = pendingStart.catch(() => null);
-      await Promise.all([camera(g), pendingStart, deadline(models(), 12000, 'model_unavailable')]);
+      // Preserve the first server timestamp even when the worker immediately chooses PIN.
+      const reception = (!pendingStart || attempt) ? begin(currentVisit) : pendingStart;
+      await Promise.all([prepare(g), reception]);
       if (g !== generation) return;
-      say('正面を向いてください。顔の確認は約3秒で切り替わります。');
+      say('顔を読み取り中です。正面を向いて、名前が出るまでお待ちください。');
       const descriptor = await sample(g);
-      const result = await api('POST', { action: 'face_identify', attempt_id: attempt, model: MODEL, descriptor });
+      if (g !== generation) return;
+      say('読み取りました。店舗の登録情報と照合しています。');
+      // Server matches expire after 60s. Slow first-time setup must not submit an expired attempt.
+      if (Date.now() - attemptStarted >= 45000) await begin(currentVisit);
+      if (g !== generation) return;
+      const result = await api('POST', { action: 'face_identify', attempt_id: attempt, model: MODEL, descriptor })
+        .catch(error => { throw error.status ? error : Error('server_unavailable'); });
       if (g !== generation) return;
       stop();
       if (result.person) {
@@ -124,9 +171,8 @@
     el('face-start').hidden = el('face-cancel').hidden = true;
     el('face-enroll').disabled = true;
     el('face-panel').scrollIntoView?.({ block: 'start' });
-    say('カメラの使用を許可し、正面を向いてください。');
     try {
-      await Promise.all([camera(g), deadline(models(), 12000, 'model_unavailable')]);
+      await prepare(g);
       const descriptors = [];
       for (let i = 0; i < 3; i++) {
         if (g !== generation) return;

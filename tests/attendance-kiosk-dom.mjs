@@ -14,10 +14,15 @@ async function fixture(mode='match') {
   w.localStorage.machi_kiosk_token='test-device';w.AbortController=AbortController;
   // Time-bound failure paths run quickly without altering production timing.
   const nativeTimeout=w.setTimeout.bind(w);
-  w.setTimeout=(fn,ms,...args)=>nativeTimeout(fn,[3000,8000,10000,12000].includes(ms)?100:ms,...args);
+  w.setTimeout=(fn,ms,...args)=>nativeTimeout(fn,mode==='slow' && ms >= 19000 && ms <= 20000 ? 100 : ms,...args);
   const descriptor=Array(128).fill(0);descriptor[0]=1;
-  w.faceapi={nets:{tinyFaceDetector:{loadFromUri:async()=>{}},faceLandmark68TinyNet:{loadFromUri:async()=>{}},faceRecognitionNet:{loadFromUri:async()=>{}}},TinyFaceDetectorOptions:class{},detectAllFaces(){return {withFaceLandmarks(){return {withFaceDescriptors:()=>mode==='slow'?new Promise(()=>{}):Promise.resolve([{descriptor}])};}};}};
+  if (mode==='work-match') {
+    Object.defineProperties(w.navigator,{platform:{value:'MacIntel'},maxTouchPoints:{value:5}});
+  }
+  w.faceapi={tf:{setBackend:async backend=>{assert.equal(backend,'cpu');calls.push({backend});}},nets:{tinyFaceDetector:{loadFromUri:async()=>{}},faceLandmark68TinyNet:{loadFromUri:async()=>{}},faceRecognitionNet:{loadFromUri:async()=>{}}},TinyFaceDetectorOptions:class{},detectAllFaces(frame){assert.equal(frame.tagName,'CANVAS');assert.equal(frame.width,480);assert.equal(frame.height,360);return {withFaceLandmarks(){return {withFaceDescriptors:()=>mode==='slow'?new Promise(()=>{}):Promise.resolve([{descriptor}])};}};}};
   Object.defineProperty(w.navigator,'mediaDevices',{value:{getUserMedia:async()=>{if(mode==='denied')throw Error('camera denied');return {getTracks:()=>[{stop(){stops++;}}]};}}});
+  Object.defineProperties($('face-video'),{readyState:{value:2},videoWidth:{value:640},videoHeight:{value:480},paused:{value:false}});
+  w.HTMLCanvasElement.prototype.getContext=()=>({drawImage(video){assert.equal(video,$('face-video'));}});
   $('face-video').play=async()=>{};
   let registered=false;
   w.fetch=async(url,options={})=>{
@@ -93,6 +98,7 @@ for (const mode of ['work-match','work-retry']) {
       f.$('clock-in').click();
       await until(()=>f.$('state').textContent==='打刻完了');
       const punches=f.calls.filter(x=>x.action==='clock_in');
+      assert.equal(f.calls.filter(x=>x.backend==='cpu').length,1,'Desktop-mode iPad selects the CPU before inference');
       assert.equal(punches.length,1);
       assert.equal(punches[0].attempt_id,'attempt');
       assert.equal('pin' in punches[0],false);
