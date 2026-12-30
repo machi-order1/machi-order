@@ -3,6 +3,8 @@
   const entry = byId('live-pay-entry');
   const report = byId('pay-report');
   if (!entry && !report) return;
+  const monthView = report && byId('month-sheet') && new URLSearchParams(location.search).get('view') !== 'today';
+  const sheet = monthView ? window.MachiMonthPay : null;
   const status = byId('pay-status');
   const staff = byId('pay-staff');
   const login = byId('pay-login');
@@ -19,6 +21,7 @@
   function clear(message = '', signIn = false) {
     if (entry) { entry.hidden = true; return; }
     report.hidden = true;
+    if (sheet) sheet.clear();
     staff.replaceChildren();
     for (const id of ['day-label','store-total','store-count','pay-updated']) byId(id).textContent = '';
     login.hidden = !signIn;
@@ -47,7 +50,7 @@
   function display(data) {
     const people = data.staff;
     const label = data.incomplete ? '時給分の小計（未設定を除く）' : '時給分の合計';
-    byId('day-label').textContent = data.day.slice(5).replace('-', '/') + '　長浜店 ' + label;
+    byId('day-label').textContent = data.day.replaceAll('-', '/') + ' の勤務　長浜店 ' + label;
     byId('store-total').textContent = yen(data.hourly_total);
     byId('store-count').textContent = ['working','break','finished'].map(state =>
       labels[state] + ' ' + people.filter(person => person.state === state).length + '人').join('　');
@@ -73,18 +76,21 @@
     if (document.hidden) return;
     const key = token();
     if (window.MACHI_STORE_ID !== 1) { clear('長浜店の店舗ホームから開いてください。'); return; }
-    if (!key) { clear('長浜店の店長・オーナーの個人アカウントで開いてください。', true); return; }
+    if (!key) { if (monthView) byId('month-controls').hidden = true; clear('長浜店の店長・オーナーの個人アカウントで開いてください。', true); return; }
     const controller = new AbortController();
     const deadline = setTimeout(() => controller.abort(), 10000);
     pending = controller;
     try {
-      const response = await fetch('https://tejglrlkaqolbghoagqj.supabase.co/rest/v1/rpc/nagahama_live_pay', {
+      const name = monthView ? 'nagahama_month_sheet' : 'nagahama_live_pay';
+      const args = monthView ? {p_month:sheet.month+'-01'} : {p_access_only:Boolean(entry)};
+      const response = await fetch('https://tejglrlkaqolbghoagqj.supabase.co/rest/v1/rpc/'+name, {
         method: 'POST', cache: 'no-store', signal: controller.signal,
         headers: {'Content-Type':'application/json', apikey:'sb_publishable_beZla85Y6Ngrx0hji9I9rg_FbcRSUoT', Authorization:'Bearer ' + key},
-        body: JSON.stringify({p_access_only: Boolean(entry)})
+        body: JSON.stringify(args)
       });
       if (version !== sequence) return;
       if ([401,403].includes(response.status)) {
+        if (monthView) byId('month-controls').hidden = true;
         clear('長浜店の店長・オーナーの個人アカウントで開いてください。', true);
         return;
       }
@@ -93,7 +99,13 @@
       if (version !== sequence) return;
       if (key !== token()) { clear(); timer = setTimeout(refresh, 0); return; }
       if (entry) entry.hidden = data.allowed !== true;
-      else display(data);
+      else if (monthView) {
+        sheet.display(data);
+        byId('month-controls').hidden = false;
+        status.hidden = true;
+        login.hidden = true;
+        report.hidden = false;
+      } else display(data);
     } catch {
       if (version === sequence) clear('更新できませんでした。通信が戻ると自動で再確認します。');
     } finally {
@@ -113,5 +125,15 @@
   window.addEventListener('storage', event => {
     if (!event.key || ['machi_access_token','mo_staff_token','access_token','sb_access_token','machi_store_id'].includes(event.key)) restart();
   });
+  if (report && byId('month-sheet')) {
+    byId(monthView ? 'month-tab' : 'today-tab').setAttribute('aria-current','page');
+    byId('pay-today').hidden = Boolean(monthView);
+    byId('month-sheet').hidden = !monthView;
+    if (monthView) {
+      sheet.bind(() => { stop(); status.textContent = '勤務表を読み込んでいます。'; refresh(); });
+    } else {
+      login.href = '/login.html?next=' + encodeURIComponent('/live-pay?store_id=1&view=today');
+    }
+  }
   refresh();
 })();

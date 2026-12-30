@@ -8,8 +8,12 @@
   <title>勤怠・給与｜長浜店</title>
   <link rel="stylesheet" href="/machi-design-system.css">
   <link rel="stylesheet" href="/store-home.css">
+  <link rel="stylesheet" href="/monthly-staff-board.css">
   <link rel="stylesheet" href="/live-pay.css">
   <script src="/machi-ui-config.js"></script>
+  <script defer src="/payslips.js"></script>
+  <script defer src="/monthly-staff-board.js"></script>
+  <script defer src="/month-pay-sheet.js"></script>
   <script defer src="/live-pay.js"></script>
 </head>
 <body>
@@ -19,9 +23,18 @@
   </div></header>
   <main class="wrap" id="live-pay">
     <nav><a href="/store-command.html?store_id=1">店舗ホームに戻る</a></nav>
+    <nav class="pay-views" aria-label="表示を切り替え">
+      <a id="month-tab" href="/live-pay?store_id=1">月別勤務表</a>
+      <a id="today-tab" href="/live-pay?store_id=1&amp;view=today">今日の勤務</a>
+    </nav>
+    <div id="month-controls" hidden>
+      <label>対象月 <input type="month" id="sheet-month" required></label>
+      <button type="button" id="prev-month">前月</button><button type="button" id="this-month">今月</button><button type="button" id="next-month">翌月</button>
+    </div>
     <p id="pay-status" role="status">閲覧権限を確認しています。</p>
     <a id="pay-login" href="/login.html?next=%2Flive-pay%3Fstore_id%3D1" hidden>個人アカウントでログイン</a>
     <section id="pay-report" hidden>
+      <div id="pay-today">
       <div class="total-card">
         <h2 id="day-label"></h2>
         <strong id="store-total"></strong>
@@ -32,6 +45,31 @@
       <h2>スタッフ別</h2>
       <ul id="pay-staff"></ul>
       <p id="pay-empty" hidden>今日の勤務記録はまだありません。</p>
+      </div>
+      <section id="month-sheet" hidden>
+        <div class="total-card">
+          <h2 id="sheet-period"></h2>
+          <div id="sheet-total-label">長浜店の時給分合計</div>
+          <strong id="sheet-total"></strong>
+          <p id="sheet-stamp"></p>
+        </div>
+        <p class="pay-note">勤務中の時給分は概算です。月給は別表示です。手当・割増・控除は給与明細で確認できます。</p>
+        <h2>スタッフ別の月合計</h2>
+        <div class="mb-scroll" tabindex="0" role="region" aria-label="スタッフ別の月合計">
+          <table><thead><tr><th scope="col">スタッフ</th><th scope="col">出勤日数</th><th scope="col">実働</th><th scope="col">基本給概算</th></tr></thead><tbody id="sheet-summary"></tbody></table>
+        </div>
+        <p id="sheet-empty" hidden>この月の対象スタッフ・勤務記録はありません。</p>
+        <section id="sheet-person" hidden>
+          <h2>個人別の勤務表</h2>
+          <label>スタッフ <select id="sheet-picker"></select></label>
+          <div class="mb-scroll mb-ledger" tabindex="0" role="region" aria-label="日付順の勤務表">
+            <table><caption id="sheet-caption"></caption><thead><tr>
+              <th scope="col">日付</th><th scope="col">出勤</th><th scope="col">退勤</th>
+              <th scope="col">休憩</th><th scope="col">実働</th><th scope="col">基本給概算</th>
+            </tr></thead><tbody id="sheet-days"></tbody><tfoot id="sheet-foot"></tfoot></table>
+          </div>
+        </section>
+      </section>
       <a class="ledger" href="/payroll.html?store_id=1">月の勤務表・給与明細を開く <span aria-hidden="true">›</span></a>
     </section>
   </main>
